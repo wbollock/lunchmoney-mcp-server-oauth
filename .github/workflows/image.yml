@@ -173,6 +173,18 @@ jobs:
         # GET-only guard. No outbound calls: Lunch Money is mocked.
         run: node --test --test-timeout=30000 "test/*.test.mjs"
 
+      - name: Image can write /data as the non-root user
+        # A fresh Docker volume is initialised from the image, so this is the case that matters: the
+        # runtime user (uid 65532, no shell in the image) must be able to create state in /data.
+        run: |
+          set -euo pipefail
+          docker build -q -t lm-readonly:ci .
+          docker run --rm --entrypoint /nodejs/bin/node lm-readonly:ci -e "
+            const fs = require('fs');
+            if (process.getuid() !== 65532) throw new Error('not running as 65532: ' + process.getuid());
+            fs.writeFileSync('/data/probe', 'ok');
+            console.log('wrote /data as uid', process.getuid());"
+
       - name: Audit (moderate+)
         # On main, any moderate+ advisory fails. On a PR, only advisories the
         # PR itself introduces fail: an advisory published against a package

@@ -49,7 +49,7 @@ RUN corepack install && \
 COPY *.mjs ./
 
 # An owned, empty /data so a fresh Docker volume is writable by the non-root user.
-RUN mkdir -p /data && chown 65532:65532 /data
+RUN mkdir -p /data && touch /data/.keep && chown -R 65532:65532 /data
 
 # ---- runtime ----------------------------------------------------------------
 # Pin by digest because :nonroot is rolling.
