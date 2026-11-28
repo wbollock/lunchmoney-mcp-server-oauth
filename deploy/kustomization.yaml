@@ -9,4 +9,14 @@ resources:
   - service.yaml
   - networkpolicy.yaml
   - ingress.yaml
+  - claude-ranges.yaml
 # secret.example.yaml is deliberately not listed: the Secret is created by hand (or SOPS), never committed in plain text.
+replacements:
+  - source: { kind: ConfigMap, name: claude-ranges, fieldPath: data.cidrs }
+    targets:
+      - select: { kind: Ingress, name: lunchmoney-mcp-data }
+        fieldPaths:
+          - 'metadata.annotations.nginx\.ingress\.kubernetes\.io/whitelist-source-range'
+      - select: { kind: Deployment, name: lunchmoney-mcp }
+        fieldPaths:
+          - 'spec.template.spec.containers.[name=lunchmoney-mcp].env.[name=DATA_PATH_ALLOWED_CIDRS].value'

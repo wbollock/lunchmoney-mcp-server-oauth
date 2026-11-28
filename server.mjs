@@ -31,7 +31,8 @@ export function createApp(cfg, { lm = createLm(cfg.apiToken), snapshots } = {}) 
     const ip = (req.ip ?? "").replace(/^::ffff:/, "");
     const v = ip.includes(":") ? "ipv6" : "ipv4";
     if (cfg.allowList.check(ip, v)) return next();
-    audit("gate.denied", {});
+    // Logged with the address: if Anthropic moves its ranges this is how you notice.
+    audit("gate.denied", { ip });
     res.status(403).type("text/plain").send("forbidden");
   });
 

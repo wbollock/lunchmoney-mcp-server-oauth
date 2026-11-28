@@ -2,7 +2,7 @@
 #
 # Two Ingresses for one host:
 #   open  - /authorize and /consent. A browser (you) needs these, from anywhere.
-#   data  - everything Claude's servers call. Only 160.79.104.0/21 is let in.
+#   data  - everything Claude's servers call. Only the ranges in claude-ranges.yaml are let in.
 # The application checks the same range as a second lock. /healthz is deliberately not exposed.
 apiVersion: networking.k8s.io/v1
 kind: Ingress
@@ -32,7 +32,7 @@ metadata:
   namespace: lunchmoney-mcp
   annotations:
     cert-manager.io/cluster-issuer: letsencrypt-prod
-    nginx.ingress.kubernetes.io/whitelist-source-range: 160.79.104.0/21
+    nginx.ingress.kubernetes.io/whitelist-source-range: replaced-from-claude-ranges.yaml
     nginx.ingress.kubernetes.io/limit-rpm: "300"
     nginx.ingress.kubernetes.io/proxy-body-size: 256k
 spec:

@@ -39,7 +39,7 @@ spec:
             - { name: PORT, value: "3000" }
             - { name: BASE_URL, value: "https://lunchmoney.wboll.dev" }
             - { name: DATA_DIR, value: /data }
-            - { name: DATA_PATH_ALLOWED_CIDRS, value: "160.79.104.0/21" }
+            - { name: DATA_PATH_ALLOWED_CIDRS, value: "replaced-from-claude-ranges.yaml" }
             - { name: TRUST_PROXY_HOPS, value: "1" }
             - name: LUNCHMONEY_API_TOKEN
               valueFrom: { secretKeyRef: { name: lunchmoney-mcp, key: LUNCHMONEY_API_TOKEN } }

@@ -15,7 +15,7 @@ reduced and hardened. It can never change anything in Lunch Money.
 | 90-day refresh, 120 s codes | 30-day refresh, 60 s codes, 1-hour access tokens |
 | Rate limits left to the reverse proxy | In-process limits on every endpoint, plus a lockout after repeated wrong passwords |
 | No CSP on the consent page, wildcard CORS everywhere | CSP, no framing, `no-store`; CORS only on discovery documents |
-| Everything reachable from anywhere | Data paths only from Claude's range (`160.79.104.0/21`), checked in the app and at the ingress |
+| Everything reachable from anywhere | Optional: data paths only from Anthropic's published outbound ranges, set in one place (`deploy/claude-ranges.yaml`) and applied at the ingress and in the app |
 | Auto-merging audit and dependency PRs | Removed. Updates are reviewed by hand |
 
 ## Tools
@@ -58,7 +58,7 @@ keep this server read-only.
 | `MCP_AUTH_TOKEN` | The consent password you type when connecting. At least 32 characters. Changing it revokes every connection |
 | `BASE_URL` | Public https URL, for example `https://lunchmoney.wboll.dev` |
 | `DATA_DIR` | Writable state directory. Default `/data` |
-| `DATA_PATH_ALLOWED_CIDRS` | Who may call data paths. Default `160.79.104.0/21`; empty turns the app-level check off |
+| `DATA_PATH_ALLOWED_CIDRS` | Optional comma-separated CIDRs allowed to call data paths. No built-in list: Anthropic publishes its outbound ranges and may change them. Empty means no address check in the app |
 | `TRUST_PROXY_HOPS` | Reverse proxies in front of the app. Default `1`. Wrong values break both the IP check and the rate limits |
 | `EXTRA_REDIRECT_URIS` | More callbacks, for local testing only (https or loopback) |
 | `PORT` | Default `3000` |

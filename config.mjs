@@ -1,8 +1,6 @@
 // Environment configuration, validated once at boot. Never logs secret values.
 import { BlockList, isIP } from "node:net";
 
-// Claude's published egress range for connectors (verify against Anthropic's docs before relying on it).
-export const CLAUDE_CIDRS = "160.79.104.0/21";
 export const CLAUDE_REDIRECTS = [
   "https://claude.ai/api/mcp/auth_callback",
   "https://claude.com/api/mcp/auth_callback",
@@ -19,8 +17,10 @@ export function loadConfig(env = process.env) {
   const port = Number(env.PORT ?? 3000);
   need("PORT", Number.isInteger(port) && port > 0 && port < 65536, "1-65535");
 
-  // Empty string turns the application-level check off (the ingress still enforces it).
-  const cidrText = env.DATA_PATH_ALLOWED_CIDRS ?? CLAUDE_CIDRS;
+  // Optional second lock. No address list is built in: Anthropic publishes its ranges and may change
+  // them, so the list is configuration (see deploy/), never code. Unset or empty means no
+  // address check here; OAuth still protects every data path.
+  const cidrText = env.DATA_PATH_ALLOWED_CIDRS ?? "";
   const allow = new BlockList();
   for (const c of cidrText.split(",").map((s) => s.trim()).filter(Boolean)) {
     const [addr, bits] = c.split("/");
