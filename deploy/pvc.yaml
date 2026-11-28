@@ -1,0 +1,11 @@
+# Revoked grants, spent tokens and the daily net-worth snapshots. Small.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: lunchmoney-mcp-data
+  namespace: lunchmoney-mcp
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 100Mi

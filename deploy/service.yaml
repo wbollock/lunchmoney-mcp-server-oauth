@@ -1,0 +1,10 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: lunchmoney-mcp
+  namespace: lunchmoney-mcp
+spec:
+  selector:
+    app.kubernetes.io/name: lunchmoney-mcp
+  ports:
+    - { name: http, port: 3000, targetPort: http }

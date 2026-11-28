@@ -1,0 +1,70 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: lunchmoney-mcp
+  namespace: lunchmoney-mcp
+spec:
+  # Stays at 0 until the digest below is filled in and the Secret exists (see README.md).
+  replicas: 0
+  strategy:
+    type: Recreate # one writer for the ReadWriteOnce volume
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: lunchmoney-mcp
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: lunchmoney-mcp
+    spec:
+      serviceAccountName: lunchmoney-mcp
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: lunchmoney-mcp
+          # Pin by digest, never by tag. Take it from the image workflow's output or the release's
+          # checksums.txt. `kustomize build deploy | ./deploy/check-digest.sh` fails while this is a placeholder.
+          image: ghcr.io/wbollock/lunchmoney-mcp@sha256:0000000000000000000000000000000000000000000000000000000000000000
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 3000
+          env:
+            - { name: PORT, value: "3000" }
+            - { name: BASE_URL, value: "https://lunchmoney.wboll.dev" }
+            - { name: DATA_DIR, value: /data }
+            - { name: DATA_PATH_ALLOWED_CIDRS, value: "160.79.104.0/21" }
+            - { name: TRUST_PROXY_HOPS, value: "1" }
+            - name: LUNCHMONEY_API_TOKEN
+              valueFrom: { secretKeyRef: { name: lunchmoney-mcp, key: LUNCHMONEY_API_TOKEN } }
+            - name: MCP_AUTH_TOKEN
+              valueFrom: { secretKeyRef: { name: lunchmoney-mcp, key: MCP_AUTH_TOKEN } }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          readinessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            initialDelaySeconds: 10
+            periodSeconds: 30
+          resources:
+            requests: { cpu: 25m, memory: 64Mi }
+            limits: { cpu: 250m, memory: 192Mi }
+          volumeMounts:
+            - { name: data, mountPath: /data }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: data
+          persistentVolumeClaim: { claimName: lunchmoney-mcp-data }
+        - name: tmp
+          emptyDir: { sizeLimit: 16Mi }
