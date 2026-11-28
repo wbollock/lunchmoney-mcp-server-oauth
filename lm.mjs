@@ -17,8 +17,26 @@ export function installGetOnlyFetch() {
     const url = new URL(req ? req.url : String(input));
     if (method !== "GET" || url.protocol !== "https:" || url.hostname !== HOST || init.body != null)
       throw new Error(`blocked outbound ${method} ${url.hostname}: this server is read-only`);
-    return real(input, init);
+    // A redirect would be followed without coming back through this check. The API never redirects.
+    return real(input, { ...init, redirect: "error" });
   };
+}
+
+// Reads at most `max` bytes, stopping as soon as the limit is passed instead of buffering first.
+async function readLimited(res, max) {
+  if (Number(res.headers.get("content-length")) > max) throw new Error("Lunch Money response too large");
+  if (!res.body) return "";
+  const chunks = [];
+  let total = 0;
+  for await (const chunk of res.body) {
+    total += chunk.byteLength;
+    if (total > max) {
+      await res.body.cancel?.().catch(() => {});
+      throw new Error("Lunch Money response too large");
+    }
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks).toString("utf8");
 }
 
 export function createLm(token, { fetchImpl = (...a) => globalThis.fetch(...a), sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
@@ -27,15 +45,18 @@ export function createLm(token, { fetchImpl = (...a) => globalThis.fetch(...a), 
     const url = new URL(BASE + path);
     for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== null && v !== "") url.searchParams.set(k, String(v));
     for (let attempt = 0; ; attempt++) {
-      const res = await fetchImpl(url, { method: "GET", headers: { Authorization: `Bearer ${token}`, Accept: "application/json" }, signal: AbortSignal.timeout(20_000) });
+      const res = await fetchImpl(url, { method: "GET", headers: { Authorization: `Bearer ${token}`, Accept: "application/json" }, redirect: "error", signal: AbortSignal.timeout(20_000) });
       if ([429, 502, 503, 504].includes(res.status) && attempt < 2) {
         await sleep(Math.min(1000 * 2 ** attempt, 5000));
         continue;
       }
       if (!res.ok) throw new Error(`Lunch Money answered ${res.status}`); // never echo the body: it may hold account data
-      const text = await res.text();
-      if (text.length > MAX_BYTES) throw new Error("Lunch Money response too large");
-      return JSON.parse(text);
+      const text = await readLimited(res, MAX_BYTES);
+      try {
+        return JSON.parse(text);
+      } catch {
+        throw new Error("Lunch Money returned an unreadable response"); // a parse error would quote the body
+      }
     }
   }
   return { get };

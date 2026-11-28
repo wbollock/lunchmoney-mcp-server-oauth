@@ -7,7 +7,7 @@ export const MAX_ROWS = 500;
 export const MAX_DAYS = 366;
 const MAX_TEXT = 200_000;
 
-const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "use YYYY-MM-DD").refine((s) => !Number.isNaN(Date.parse(s + "T00:00:00Z")), "not a real date");
+const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "use YYYY-MM-DD").refine((s) => { const t = Date.parse(s + "T00:00:00Z"); return !Number.isNaN(t) && new Date(t).toISOString().slice(0, 10) === s; }, "not a real calendar date");
 const day = (s) => Date.parse(s + "T00:00:00Z") / 86_400_000;
 const iso = (d) => new Date(d * 86_400_000).toISOString().slice(0, 10);
 const todayDay = () => Math.floor(Date.now() / 86_400_000);

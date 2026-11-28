@@ -48,6 +48,9 @@ RUN corepack install && \
 
 COPY *.mjs ./
 
+# An owned, empty /data so a fresh Docker volume is writable by the non-root user.
+RUN mkdir -p /data && chown 65532:65532 /data
+
 # ---- runtime ----------------------------------------------------------------
 # Pin by digest because :nonroot is rolling.
 FROM gcr.io/distroless/nodejs26-debian13:nonroot@sha256:a84242e747fbb5aaaa0180c273b6f7130ca34b3300082192ef58eea96089eb3c
@@ -58,6 +61,7 @@ WORKDIR /app
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/*.mjs ./
 COPY --from=builder /app/package.json ./package.json
+COPY --from=builder --chown=65532:65532 /data /data
 
 # State (revoked grants, spent tokens, daily net-worth snapshots) lives in /data. Mount a volume
 # there that uid 65532 can write; the root filesystem can stay read-only.

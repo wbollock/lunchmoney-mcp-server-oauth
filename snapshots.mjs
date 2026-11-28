@@ -25,10 +25,17 @@ export function createSnapshots(dir, lm, log = () => {}) {
     try { return readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)); } catch (e) { if (e.code === "ENOENT") return []; throw e; }
   };
   const today = () => new Date().toISOString().slice(0, 10);
-  async function ensureToday() {
+  let inflight = null;
+  function ensureToday() {
+    // Callers that overlap (a tool call and the hourly timer) share one run.
+    inflight ??= take().finally(() => { inflight = null; });
+    return inflight;
+  }
+  async function take() {
     if (read().some((s) => s.date === today())) return false;
     const [manual, plaid] = await Promise.all([lm.get("/manual_accounts"), lm.get("/plaid_accounts")]);
     const list = (x, k) => (Array.isArray(x) ? x : x?.[k] ?? []);
+    if (read().some((s) => s.date === today())) return false; // recheck right before the write
     appendFileSync(file, JSON.stringify({ date: today(), ...summarize(list(manual, "manual_accounts"), list(plaid, "plaid_accounts")) }) + "\n", { mode: 0o600 });
     log("snapshot.taken");
     return true;
