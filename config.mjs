@@ -6,7 +6,16 @@ export const CLAUDE_REDIRECTS = [
   "https://claude.com/api/mcp/auth_callback",
 ];
 
-export function loadConfig(env = process.env) {
+// `--allowed-cidrs=LIST` (or `--allowed-cidrs LIST`) overrides DATA_PATH_ALLOWED_CIDRS.
+function flagValue(argv, name) {
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === `--${name}`) return argv[i + 1] ?? "";
+    if (argv[i].startsWith(`--${name}=`)) return argv[i].slice(name.length + 3);
+  }
+  return undefined;
+}
+
+export function loadConfig(env = process.env, argv = []) {
   const errors = [];
   const need = (name, ok, hint) => ok || errors.push(`${name}: ${hint}`);
   const baseUrl = (env.BASE_URL ?? "").replace(/\/+$/, "");
@@ -20,7 +29,8 @@ export function loadConfig(env = process.env) {
   // Optional second lock. No address list is built in: Anthropic publishes its ranges and may change
   // them, so the list is configuration (see deploy/), never code. Unset or empty means no
   // address check here; OAuth still protects every data path.
-  const cidrText = env.DATA_PATH_ALLOWED_CIDRS ?? "";
+  const cidrText = flagValue(argv, "allowed-cidrs") ?? env.DATA_PATH_ALLOWED_CIDRS ?? "";
+  for (const a of argv) if (!/^--allowed-cidrs(=|$)/.test(a) && a.startsWith("--")) errors.push(`unknown option ${a}`);
   const allow = new BlockList();
   for (const c of cidrText.split(",").map((s) => s.trim()).filter(Boolean)) {
     const [addr, bits] = c.split("/");

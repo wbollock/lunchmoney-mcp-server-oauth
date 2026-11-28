@@ -57,7 +57,7 @@ export function createApp(cfg, { lm = createLm(cfg.apiToken), snapshots } = {}) 
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   let cfg;
-  try { cfg = loadConfig(); } catch (e) { console.error("FATAL:", e.message); process.exit(1); }
+  try { cfg = loadConfig(process.env, process.argv.slice(2)); } catch (e) { console.error("FATAL:", e.message); process.exit(1); }
   installGetOnlyFetch();
   const { app, snapshots } = createApp(cfg);
   snapshots.start();

@@ -12,8 +12,8 @@ cluster, so check the assumptions below. Move this directory into your Flux repo
 - NetworkPolicy: default deny, then ingress only from the ingress controller, egress only to DNS
   and the four `api.lunchmoney.dev` addresses on port 443.
 - Two Ingresses. `/authorize` and `/consent` are open to anyone. `/mcp`, `/token`, `/register`,
-  `/revoke` and the `/.well-known/oauth-*` documents only accept the ranges in `claude-ranges.yaml`.
-  The app checks the same list itself.
+  `/revoke` and the `/.well-known/oauth-*` documents can be limited to the ranges in
+  `claude-ranges.yaml`. That is **off by default** (allow all); see assumption 3 to turn it on.
 - `replicas: 0` until you finish the steps below, so nothing crash-loops while waiting for secrets.
 
 ## Assumptions to check
@@ -24,12 +24,13 @@ cluster, so check the assumptions below. Move this directory into your Flux repo
    sees. Behind a cloud load balancer or NodePort you need `externalTrafficPolicy: Local` or
    proxy protocol. Verify: from outside, `curl -si -X POST https://lunchmoney.wboll.dev/mcp`
    must give **403** (not 401), and the pod log must show a `gate.denied` line.
-3. **Anthropic's ranges can change.** They are in one file, `claude-ranges.yaml`, taken from
-   Anthropic's IP address page (outbound: `160.79.104.0/21` and `153.61.208.0/20`, read
-   2026-11-28). Anthropic says they "will not change without notice" but publishes no change feed.
-   If connecting starts failing with 403 on `/token` or `/mcp`, look for `gate.denied` lines in the
-   pod log: they show the caller's address. Compare with the page and edit the one value. If you
-   would rather never be bitten by this, set `cidrs: ""` and rely on OAuth alone.
+3. **The address list is optional and off by default.** OAuth already protects every data path.
+   To add the extra lock, put Anthropic's outbound ranges in `claude-ranges.yaml`
+   (`160.79.104.0/21,153.61.208.0/20` when read on 2026-11-28 from Anthropic's IP address page).
+   Anthropic says they "will not change without notice" and has no change feed, so if you turn it
+   on and connecting later fails with 403 on `/token` or `/mcp`, look for `gate.denied` lines in the
+   pod log (they show the caller's address), compare with the page, and edit that one value. The
+   same list can be given to the app on its own with `--allowed-cidrs` (container `args`).
 4. **Lunch Money's addresses are not stable.** `api.lunchmoney.dev` sits behind AWS Global
    Accelerator. A standard NetworkPolicy cannot match a hostname, so the four addresses are listed.
    If they change the server fails closed (tools report "Lunch Money request failed") and you update

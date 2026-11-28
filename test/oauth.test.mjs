@@ -172,3 +172,20 @@ test("OAuth state survives a restart: a spent refresh token stays spent", async 
   assert.equal((await refresh(b.base, c.client_id, tok.refresh_token)).status, 400);
   b.close();
 });
+
+test("address list: off by default, set by env, and a CLI flag overrides the environment", async () => {
+  const { loadConfig } = await import("../config.mjs");
+  const base = { LUNCHMONEY_API_TOKEN: "x", MCP_AUTH_TOKEN: SECRET, BASE_URL: "https://lm.example.com" };
+  assert.equal(loadConfig(base).allowList, null, "no list unless asked for");
+  assert.equal(loadConfig({ ...base, DATA_PATH_ALLOWED_CIDRS: "10.0.0.0/8" }).allowList.check("10.1.2.3"), true);
+  const flagged = loadConfig({ ...base, DATA_PATH_ALLOWED_CIDRS: "10.0.0.0/8" }, ["--allowed-cidrs=160.79.104.0/21,153.61.208.0/20"]);
+  assert.equal(flagged.allowList.check("10.1.2.3"), false, "the flag replaces the environment");
+  assert.equal(flagged.allowList.check("153.61.215.9"), true);
+  assert.equal(loadConfig({ ...base, DATA_PATH_ALLOWED_CIDRS: "10.0.0.0/8" }, ["--allowed-cidrs", ""]).allowList, null, "an empty flag removes the limit");
+  assert.equal(loadConfig(base, ["--allowed-cidrs", "160.79.104.0/21"]).allowList.check("160.79.105.1"), true);
+  assert.throws(() => loadConfig(base, ["--allowed-cidrs=nope"]), /bad entry/);
+  assert.throws(() => loadConfig(base, ["--bogus"]), /unknown option/);
+  // The shipped manifest default ("allow all") really allows everything, IPv4 and IPv6.
+  const open = loadConfig(base, ["--allowed-cidrs=0.0.0.0/0,::/0"]).allowList;
+  assert.ok(open.check("203.0.113.9") && open.check("2001:db8::1", "ipv6"));
+});
