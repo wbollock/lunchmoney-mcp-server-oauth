@@ -9,7 +9,13 @@ export const CLAUDE_REDIRECTS = [
 // `--allowed-cidrs=LIST` (or `--allowed-cidrs LIST`) overrides DATA_PATH_ALLOWED_CIDRS.
 function flagValue(argv, name) {
   for (let i = 0; i < argv.length; i++) {
-    if (argv[i] === `--${name}`) return argv[i + 1] ?? "";
+    if (argv[i] === `--${name}`) {
+      // A flag with nothing after it must not quietly become "no restriction". Opting out is
+      // explicit: `--name=` or `--name ""`.
+      if (argv[i + 1] === undefined || argv[i + 1].startsWith("--"))
+        throw new Error(`--${name} needs a value; pass --${name}= (empty) to turn the check off on purpose`);
+      return argv[i + 1];
+    }
     if (argv[i].startsWith(`--${name}=`)) return argv[i].slice(name.length + 3);
   }
   return undefined;

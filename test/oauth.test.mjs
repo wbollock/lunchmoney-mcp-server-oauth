@@ -185,6 +185,11 @@ test("address list: off by default, set by env, and a CLI flag overrides the env
   assert.equal(loadConfig(base, ["--allowed-cidrs", "160.79.104.0/21"]).allowList.check("160.79.105.1"), true);
   assert.throws(() => loadConfig(base, ["--allowed-cidrs=nope"]), /bad entry/);
   assert.throws(() => loadConfig(base, ["--bogus"]), /unknown option/);
+  // A missing value must refuse to start, never drop a restriction that the environment set.
+  const withEnv = { ...base, DATA_PATH_ALLOWED_CIDRS: "10.0.0.0/8" };
+  assert.throws(() => loadConfig(withEnv, ["--allowed-cidrs"]), /needs a value/);
+  assert.throws(() => loadConfig(withEnv, ["--allowed-cidrs", "--other"]), /needs a value/);
+  assert.equal(loadConfig(withEnv, ["--allowed-cidrs="]).allowList, null, "an explicit empty value is the opt-out");
   // The shipped manifest default ("allow all") really allows everything, IPv4 and IPv6.
   const open = loadConfig(base, ["--allowed-cidrs=0.0.0.0/0,::/0"]).allowList;
   assert.ok(open.check("203.0.113.9") && open.check("2001:db8::1", "ipv6"));
