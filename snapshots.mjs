@@ -11,8 +11,10 @@ export function summarize(manual, plaid) {
   let assets = 0, liabilities = 0;
   for (const a of [...manual, ...plaid]) {
     if (String(a.status ?? "").toLowerCase() === "closed") continue;
-    const v = Math.abs(num(a.to_base ?? a.balance));
-    if (LIABILITY.has(String(a.type ?? "").toLowerCase())) liabilities += v; else assets += num(a.to_base ?? a.balance);
+    const v = num(a.to_base ?? a.balance);
+    // Keep the sign. A liability is a positive amount owed; an overpaid card is negative and
+    // reduces total liabilities, which raises net worth.
+    if (LIABILITY.has(String(a.type ?? "").toLowerCase())) liabilities += v; else assets += v;
   }
   const r = (x) => Math.round(x * 100) / 100;
   return { assets: r(assets), liabilities: r(liabilities), net: r(assets - liabilities), accounts: manual.length + plaid.length };

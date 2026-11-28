@@ -128,10 +128,16 @@ export function registerTools(server, { lm, snapshots, record }) {
   tool("net_worth_trend", "Net worth (assets minus liabilities) as daily snapshots this server has recorded, oldest first. History starts the day the connector was first used.", {
     days: z.coerce.number().int().min(1).max(MAX_DAYS).optional().describe("how many days back, default 90"),
   }, async (a) => {
-    await snapshots.ensureToday().catch(() => {});
+    let failed = false;
+    await snapshots.ensureToday().catch(() => { failed = true; });
     const from = iso(todayDay() - (a.days ?? 90));
     const rows = snapshots.read().filter((s) => s.date >= from);
-    return { data: { snapshots: rows, note: rows.length < 2 ? "Snapshots are taken once a day; a trend needs at least two days of history." : undefined }, rows: rows.length };
+    const hasToday = rows.some((s) => s.date === new Date().toISOString().slice(0, 10));
+    // Do not call a failure a success. With nothing recorded yet there is nothing useful to return.
+    if (failed && !hasToday && rows.length === 0) throw new Error("Could not record today's net worth because Lunch Money could not be reached; try again shortly");
+    const note = failed && !hasToday ? "Today's snapshot could not be recorded (Lunch Money request failed); this history stops at the last good day."
+      : rows.length < 2 ? "Snapshots are taken once a day; a trend needs at least two days of history." : undefined;
+    return { data: { snapshots: rows, today_recorded: hasToday, note }, rows: rows.length };
   });
 
   tool("list_categories", "List categories and category groups.", {}, async () => {

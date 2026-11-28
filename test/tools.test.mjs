@@ -135,3 +135,47 @@ test("snapshots persist to disk", async () => {
   assert.equal(await snaps.ensureToday(), false);
   assert.match(readFileSync(join(dir, "net-worth.jsonl"), "utf8"), /"net":5750.5/);
 });
+
+test("an overpaid credit card raises net worth instead of counting as debt", () => {
+  assert.deepEqual(summarize([{ type: "credit", balance: "-10" }, { type: "cash", balance: "100" }], []), { assets: 100, liabilities: -10, net: 110, accounts: 2 });
+  assert.deepEqual(summarize([{ type: "credit", balance: "40" }, { type: "cash", balance: "100" }], []), { assets: 100, liabilities: 40, net: 60, accounts: 2 });
+  assert.equal(summarize([{ type: "cash", balance: "-25" }], []).net, -25, "an overdrawn account stays negative");
+});
+
+test("a failed snapshot is reported, with or without older history", async () => {
+  const down = { async get() { throw new Error("Lunch Money answered 500"); } };
+  const s = await boot({}, down);
+  const tok = await (await exchange(s.base, await connect(s.base))).json();
+  const call = (args = {}) => rpc(s.base, tok.access_token, "tools/call", { name: "net_worth_trend", arguments: args }).then((r) => r.body.result);
+  const fresh = await call();
+  assert.equal(fresh.isError, true, "a fresh install with no history must not return success");
+  assert.match(fresh.content[0].text, /Could not record today's net worth/);
+  s.close();
+
+  // With older history, the old days are returned but the failure is stated.
+  const dir = mkdtempSync(join(tmpdir(), "nw-"));
+  const { writeFileSync } = await import("node:fs");
+  const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+  writeFileSync(join(dir, "net-worth.jsonl"), JSON.stringify({ date: yesterday, assets: 1, liabilities: 0, net: 1, accounts: 1 }) + "\n");
+  const s2 = await boot({ DATA_DIR: dir }, down);
+  const tok2 = await (await exchange(s2.base, await connect(s2.base))).json();
+  const r = (await rpc(s2.base, tok2.access_token, "tools/call", { name: "net_worth_trend", arguments: {} })).body.result;
+  const out = JSON.parse(r.content[0].text);
+  assert.equal(out.snapshots.length, 1);
+  assert.equal(out.today_recorded, false);
+  assert.match(out.note, /could not be recorded/);
+  s2.close();
+});
+
+test("unread response bodies are cancelled on retries, errors and oversize", async () => {
+  const cancelled = [];
+  const mk = (status, headers = {}) => { const body = new ReadableStream({ cancel() { cancelled.push(status); } }); return new Response(body, { status, headers }); };
+  const seq = [mk(503), mk(500)];
+  const lm = createLm("t", { fetchImpl: async () => seq.shift(), sleep: async () => {} });
+  await assert.rejects(lm.get("/tags"), /answered 500/);
+  assert.deepEqual(cancelled, [503, 500], "the retried response and the final error body are both released");
+  const cl = [];
+  const big = new Response(new ReadableStream({ cancel() { cl.push("big"); } }), { status: 200, headers: { "content-length": String(50 << 20) } });
+  await assert.rejects(createLm("t", { fetchImpl: async () => big }).get("/tags"), /too large/);
+  assert.deepEqual(cl, ["big"]);
+});

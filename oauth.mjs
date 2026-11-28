@@ -33,7 +33,10 @@ export function createOAuth({ baseUrl, password, redirectUris, store, serviceNam
   const issuer = baseUrl.replace(/\/+$/, "");
   const resource = `${issuer}/mcp`;
   const key = Buffer.from(hkdfSync("sha256", password, "lunchmoney-mcp-oauth", "signing-key-v2", 32));
-  const csp = `default-src 'none'; style-src 'sha256-${createHash("sha256").update(STYLE).digest("base64")}'; form-action 'self' https://claude.ai https://claude.com; frame-ancestors 'none'; base-uri 'none'`;
+  // Chromium applies form-action to the redirect after the consent POST, so every callback origin
+  // this server accepts must be listed (the two Claude ones, plus EXTRA_REDIRECT_URIS if set).
+  const formTargets = ["'self'", ...new Set(redirectUris.map((u) => new URL(u).origin))];
+  const csp = `default-src 'none'; style-src 'sha256-${createHash("sha256").update(STYLE).digest("base64")}'; form-action ${formTargets.join(" ")}; frame-ancestors 'none'; base-uri 'none'`;
 
   const sign = (p) => { const body = b64url(JSON.stringify(p)); return `${body}.${b64url(createHmac("sha256", key).update(body).digest())}`; };
   const verify = (token, type) => {

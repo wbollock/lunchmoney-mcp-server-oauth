@@ -22,9 +22,15 @@ export function installGetOnlyFetch() {
   };
 }
 
+// Frees the connection when a body will not be read, instead of holding it until the timeout.
+const discard = (res) => res.body?.cancel().catch(() => {});
+
 // Reads at most `max` bytes, stopping as soon as the limit is passed instead of buffering first.
 async function readLimited(res, max) {
-  if (Number(res.headers.get("content-length")) > max) throw new Error("Lunch Money response too large");
+  if (Number(res.headers.get("content-length")) > max) {
+    await discard(res);
+    throw new Error("Lunch Money response too large");
+  }
   if (!res.body) return "";
   const chunks = [];
   let total = 0;
@@ -47,10 +53,14 @@ export function createLm(token, { fetchImpl = (...a) => globalThis.fetch(...a), 
     for (let attempt = 0; ; attempt++) {
       const res = await fetchImpl(url, { method: "GET", headers: { Authorization: `Bearer ${token}`, Accept: "application/json" }, redirect: "error", signal: AbortSignal.timeout(20_000) });
       if ([429, 502, 503, 504].includes(res.status) && attempt < 2) {
+        await discard(res);
         await sleep(Math.min(1000 * 2 ** attempt, 5000));
         continue;
       }
-      if (!res.ok) throw new Error(`Lunch Money answered ${res.status}`); // never echo the body: it may hold account data
+      if (!res.ok) {
+        await discard(res);
+        throw new Error(`Lunch Money answered ${res.status}`);
+      } // never echo the body: it may hold account data
       const text = await readLimited(res, MAX_BYTES);
       try {
         return JSON.parse(text);

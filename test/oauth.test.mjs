@@ -194,3 +194,18 @@ test("address list: off by default, set by env, and a CLI flag overrides the env
   const open = loadConfig(base, ["--allowed-cidrs=0.0.0.0/0,::/0"]).allowList;
   assert.ok(open.check("203.0.113.9") && open.check("2001:db8::1", "ipv6"));
 });
+
+test("the consent page may redirect to every configured callback origin and no others", async () => {
+  const s = await boot({ EXTRA_REDIRECT_URIS: "http://localhost:6274/oauth/callback,https://inspector.example.com/cb" });
+  const { client_id } = await (await json(s.base + "/register", { redirect_uris: ["http://localhost:6274/oauth/callback"] })).json();
+  const q = new URLSearchParams({ response_type: "code", client_id, redirect_uri: "http://localhost:6274/oauth/callback", state: "s", code_challenge: "A".repeat(43), code_challenge_method: "S256" });
+  const csp = (await fetch(`${s.base}/authorize?${q}`)).headers.get("content-security-policy");
+  assert.match(csp, /form-action 'self' https:\/\/claude\.ai https:\/\/claude\.com http:\/\/localhost:6274 https:\/\/inspector\.example\.com;/);
+  assert.doesNotMatch(csp, /unsafe-inline|\*/);
+  s.close();
+  const plain = await boot();
+  const reg = await (await json(plain.base + "/register", { redirect_uris: [CB] })).json();
+  const q2 = new URLSearchParams({ response_type: "code", client_id: reg.client_id, redirect_uri: CB, state: "s", code_challenge: "A".repeat(43), code_challenge_method: "S256" });
+  assert.match((await fetch(`${plain.base}/authorize?${q2}`)).headers.get("content-security-policy"), /form-action 'self' https:\/\/claude\.ai https:\/\/claude\.com;/);
+  plain.close();
+});
