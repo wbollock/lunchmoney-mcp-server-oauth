@@ -46,7 +46,7 @@ LUNCHMONEY_API_TOKEN=<token> MCP_AUTH_TOKEN=$(openssl rand -base64 48) \
 
 1. Fork and branch off `main`.
 2. Make your change; run `pnpm test` and `node --check server.mjs oauth.mjs`.
-3. Open a PR. CI runs the smoke test, `pnpm audit` and a Betterleaks secret
+3. Open a PR. CI runs the tests, `pnpm audit` and a Betterleaks secret
    scan of the full git history on every PR, plus a
    multi-arch image build when the PR touches something that ships in the
    image (sources, `package.json`, the lockfile, `pnpm-workspace.yaml`,

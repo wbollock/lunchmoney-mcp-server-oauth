@@ -46,7 +46,7 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN corepack install && \
     pnpm install --frozen-lockfile --prod --reporter=append-only
 
-COPY server.mjs oauth.mjs sanitize.mjs ./
+COPY *.mjs ./
 
 # ---- runtime ----------------------------------------------------------------
 # Pin by digest because :nonroot is rolling.
@@ -56,11 +56,15 @@ WORKDIR /app
 
 # Drop in only what the runtime needs. No pnpm, no shell, no apt-get.
 COPY --from=builder /app/node_modules ./node_modules
-COPY --from=builder /app/server.mjs /app/oauth.mjs /app/sanitize.mjs ./
+COPY --from=builder /app/*.mjs ./
 COPY --from=builder /app/package.json ./package.json
 
+# State (revoked grants, spent tokens, daily net-worth snapshots) lives in /data. Mount a volume
+# there that uid 65532 can write; the root filesystem can stay read-only.
 ENV NODE_ENV=production \
-    PORT=3000
+    PORT=3000 \
+    DATA_DIR=/data
+VOLUME ["/data"]
 
 EXPOSE 3000
 

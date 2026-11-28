@@ -185,7 +185,6 @@ overrides:
   fast-uri: '>=3.1.8 <5'
   '@hono/node-server': '>=2.0.5'
   hono: '>=4.13.5 <5'
-  '@toon-format/toon': '>=2.3.1'
   ip-address: '>=10.7.1 <11'
   body-parser: '>=2.3.0 <3'
   qs: '>=6.16.0'
@@ -203,21 +202,17 @@ importers:
 
   .:
     dependencies:
-      '@akutishevsky/lunchmoney-mcp':
-        specifier: 4.0.1
-        version: 4.0.1
       '@modelcontextprotocol/sdk':
         specifier: 1.32.2
-        version: 1.32.2
+        version: 1.32.2(zod@4.6.7)
       express:
         specifier: 5.3.0
         version: 5.3.0
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
 
 packages:
-
-  '@akutishevsky/lunchmoney-mcp@4.0.1':
-    resolution: {integrity: sha512-kmyZr4u1BC5ClNb3ClbUhT+9HJXDm1067f50zBp2Ovti+bKu6jDOzRrbaTPcJ6PweOqwqdEzheoFaHVHFHUcmQ==}
-    hasBin: true
 
   '@hono/node-server@2.1.6':
     resolution: {integrity: sha512-p/KH9MnfNcsm3sR6x4lNgm5j+QN4Et8srKredl9DZfXiyZ1UQ3aQ2YVpFLbqktYN5JI+DB+VZFKM2PqE5hLKjQ==}
@@ -234,9 +229,6 @@ packages:
     peerDependenciesMeta:
       '@cfworker/json-schema':
         optional: true
-
-  '@toon-format/toon@4.1.1':
-    resolution: {integrity: sha512-SGCkS7IjVpwRmGPgnY8ENKpAf0EdAnZDOQkvFW0d2cgOpdn9FEFl7sTgryESyypXrWr0YajHGpwsAUX4zw9ZvA==}
 
   accepts@2.0.0:
     resolution: {integrity: sha512-5cvg6CtKwfgdmVqY1WIiXKc3Q1bkRqGLi+2W/6ao+6Y7gu/RCwRuAhGEzh5B4KlszSuTLgZYuqFqo5bImjNKng==}
@@ -602,20 +594,11 @@ packages:
 
 snapshots:
 
-  '@akutishevsky/lunchmoney-mcp@4.0.1':
-    dependencies:
-      '@modelcontextprotocol/sdk': 1.32.2
-      '@toon-format/toon': 4.1.1
-      zod: 4.6.7
-    transitivePeerDependencies:
-      - '@cfworker/json-schema'
-      - supports-color
-
   '@hono/node-server@2.1.6(hono@4.13.18)':
     dependencies:
       hono: 4.13.18
 
-  '@modelcontextprotocol/sdk@1.32.2':
+  '@modelcontextprotocol/sdk@1.32.2(zod@4.6.7)':
     dependencies:
       '@hono/node-server': 2.1.6(hono@4.13.18)
       ajv: 8.20.0
@@ -636,8 +619,6 @@ snapshots:
       zod-to-json-schema: 3.25.2(zod@4.6.7)
     transitivePeerDependencies:
       - supports-color
-
-  '@toon-format/toon@4.1.1': {}
 
   accepts@2.0.0:
     dependencies:

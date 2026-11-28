@@ -1,14 +1,17 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["config:recommended", "helpers:pinGitHubActionDigests"],
-  "description": "Automerge is gated on CI: every rule below merges only after the audit job (frozen install, syntax check, sanitizer unit tests, full OAuth + MCP smoke test, pnpm audit) and the multi-arch image build go green on the PR. Anything CI cannot judge — a major, a change to the tool surface the LLM sees — stays manual.",
+  "extends": [
+    "config:recommended",
+    "helpers:pinGitHubActionDigests"
+  ],
+  "description": "Updates open as PRs and are never merged automatically: this server holds a Lunch Money API token, so every dependency change gets a human review after CI (frozen install, tests, pnpm audit, multi-arch build) is green.",
   "minimumReleaseAge": "3 days",
   "internalChecksFilter": "strict",
   "osvVulnerabilityAlerts": true,
   "vulnerabilityAlerts": {
-    "description": "Renovate's default for security PRs is minimumReleaseAge: null — no cooldown at all. pnpm has no such exemption: pnpm-workspace.yaml sets minimumReleaseAge: 1440, and it is enforced both when Renovate resolves the lockfile and when CI verifies it, so a zero-cooldown security PR lands as a package.json bump with no matching lockfile and CI that cannot pass. Wait out pnpm's window — and no longer — so security fixes still jump the 3-day queue with a lockfile that installs. Automerged once CI is green — the same full gate as every other PR — so a fix ships without waiting on a human; transitive advisories Renovate cannot reach are handled by .github/workflows/audit-autofix.yml.",
+    "description": "Renovate's default for security PRs is minimumReleaseAge: null \u2014 no cooldown at all. pnpm has no such exemption: pnpm-workspace.yaml sets minimumReleaseAge: 1440, and it is enforced both when Renovate resolves the lockfile and when CI verifies it, so a zero-cooldown security PR lands as a package.json bump with no matching lockfile and CI that cannot pass. Wait out pnpm's window \u2014 and no longer \u2014 so security fixes still jump the 3-day queue with a lockfile that installs. Automerged once CI is green \u2014 the same full gate as every other PR \u2014 so a fix ships without waiting on a human; transitive advisories Renovate cannot reach are handled by .github/workflows/audit-autofix.yml.",
     "minimumReleaseAge": "1 day",
-    "automerge": true
+    "automerge": false
   },
   "automergeType": "pr",
   "platformAutomerge": true,
@@ -18,7 +21,10 @@
     {
       "description": "Corepack is installed from npm (Node 25+ no longer bundles it) at a version pinned in the Dockerfile and the workflows, each marked with a `# renovate:` comment.",
       "customType": "regex",
-      "managerFilePatterns": ["/(^|/)Dockerfile$/", "/^\\.github/workflows/.+\\.ya?ml$/"],
+      "managerFilePatterns": [
+        "/(^|/)Dockerfile$/",
+        "/^\\.github/workflows/.+\\.ya?ml$/"
+      ],
       "matchStrings": [
         "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\s+(?:ARG \\w+=|\\w+: ')(?<currentValue>[^'\\s]+)"
       ]
@@ -26,8 +32,12 @@
     {
       "customType": "regex",
       "description": "Betterleaks release in the secret-scan workflow. Its SHA256 is pinned next to the version and Renovate cannot update that (see the betterleaks package rule).",
-      "managerFilePatterns": ["/^\\.github/workflows/.+\\.ya?ml$/"],
-      "matchStrings": ["BETTERLEAKS_VERSION: \"(?<currentValue>[^\"]+)\""],
+      "managerFilePatterns": [
+        "/^\\.github/workflows/.+\\.ya?ml$/"
+      ],
+      "matchStrings": [
+        "BETTERLEAKS_VERSION: \"(?<currentValue>[^\"]+)\""
+      ],
       "depNameTemplate": "betterleaks/betterleaks",
       "datasourceTemplate": "github-releases",
       "extractVersionTemplate": "^v(?<version>.+)$"
@@ -35,64 +45,107 @@
   ],
   "packageRules": [
     {
-      "description": "Every npm dep change ships in the image, so bump the wrapper version in the same PR — a new image tag gets published and downstream pins (Renovate) pick it up. Patch and minor automerge; the smoke test boots the real server and drives the whole OAuth flow, so a dep that breaks it cannot reach main.",
-      "matchManagers": ["npm"],
+      "description": "Every npm dep change ships in the image, so bump the wrapper version in the same PR \u2014 a new image tag gets published and downstream pins (Renovate) pick it up. Patch and minor automerge; CI runs the OAuth and tool tests against the real server.",
+      "matchManagers": [
+        "npm"
+      ],
       "bumpVersion": "patch",
-      "automerge": true
+      "automerge": false
     },
     {
-      "description": "Upstream Lunch Money tools: minor bump (the tool surface Claude sees changed) and reviewed manually — tool changes alter what an LLM can do to the finances",
-      "matchPackageNames": ["@akutishevsky/lunchmoney-mcp"],
+      "description": "Upstream Lunch Money tools: minor bump (the tool surface Claude sees changed) and reviewed manually \u2014 tool changes alter what an LLM can do to the finances",
+      "matchPackageNames": [
+        "@akutishevsky/lunchmoney-mcp"
+      ],
       "bumpVersion": "minor",
       "automerge": false
     },
     {
-      "description": "Distroless runtime is a rolling tag pinned by digest; digest bumps are routine security patches (they are the only way the runtime Node gets patched — the weekly rebuild re-pulls the pinned digest). gcr.io gives a digest update no release timestamp, and with minimumReleaseAge + internalChecksFilter strict Renovate's default (timestamp-required) holds such an update forever: the nodejs22 pin never moved off Node 22.22.0 and missed CVE-2026-111497. timestamp-optional lets it through; the full CI gate still runs before automerge",
-      "matchDatasources": ["docker"],
-      "matchPackageNames": ["/^gcr\\.io/distroless/nodejs\\d+-debian13$/"],
-      "matchUpdateTypes": ["digest"],
+      "description": "Distroless runtime is a rolling tag pinned by digest; digest bumps are routine security patches (they are the only way the runtime Node gets patched \u2014 the weekly rebuild re-pulls the pinned digest). gcr.io gives a digest update no release timestamp, and with minimumReleaseAge + internalChecksFilter strict Renovate's default (timestamp-required) holds such an update forever: the nodejs22 pin never moved off Node 22.22.0 and missed CVE-2026-111497. timestamp-optional lets it through; the full CI gate still runs before automerge",
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "/^gcr\\.io/distroless/nodejs\\d+-debian13$/"
+      ],
+      "matchUpdateTypes": [
+        "digest"
+      ],
       "minimumReleaseAgeBehaviour": "timestamp-optional",
-      "automerge": true
+      "automerge": false
     },
     {
       "description": "Builder image. A Node minor or patch is exercised by the same PR build that produces the image, so nothing else is gating it.",
-      "matchDatasources": ["docker"],
-      "matchPackageNames": ["node"],
-      "matchUpdateTypes": ["minor", "patch", "digest"],
-      "automerge": true
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "node"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "digest"
+      ],
+      "automerge": false
     },
     {
-      "description": "GitHub Actions are pinned to commit SHAs by helpers:pinGitHubActionDigests, and a stale pin is its own supply-chain risk. Grouped so a round of digest bumps is one PR instead of eight, and automerged — the workflow that would break is the one running on the PR.",
-      "matchManagers": ["github-actions"],
-      "matchUpdateTypes": ["minor", "patch", "digest", "pinDigest"],
+      "description": "GitHub Actions are pinned to commit SHAs by helpers:pinGitHubActionDigests, and a stale pin is its own supply-chain risk. Grouped so a round of digest bumps is one PR instead of eight, and automerged \u2014 the workflow that would break is the one running on the PR.",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "digest",
+        "pinDigest"
+      ],
       "groupName": "github actions",
-      "automerge": true
+      "automerge": false
     },
     {
       "description": "The compose example pins the image this repo publishes, so this update only ever trails a release that already passed CI. It touches no file the version-bump guard watches, so automerging it just keeps the docs honest without a second release.",
-      "matchDatasources": ["docker"],
-      "matchPackageNames": ["ghcr.io/squixx/lunchmoney-mcp"],
-      "matchUpdateTypes": ["minor", "patch", "digest"],
-      "automerge": true
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "ghcr.io/squixx/lunchmoney-mcp"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "digest"
+      ],
+      "automerge": false
     },
     {
       "description": "Node majors: the builder image and setup-node arrive together in one PR (same depName), but the distroless runtime carries the major in its image name (nodejs<N>-debian13), which Renovate cannot rename. image.yml's Node-major guard fails the PR until the runtime matches; the note says how to fix it in the same PR.",
-      "matchDepNames": ["node"],
-      "matchUpdateTypes": ["major"],
+      "matchDepNames": [
+        "node"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
       "prBodyNotes": [
-        "⚠️ **Also move the runtime in this PR.** In the Dockerfile, change `gcr.io/distroless/nodejs<old>-debian13` to `nodejs{{{newMajor}}}-debian13` and re-pin its digest (`docker buildx imagetools inspect gcr.io/distroless/nodejs{{{newMajor}}}-debian13:nonroot`). CI's Node-major guard stays red until builder, CI and runtime all run Node {{{newMajor}}}."
+        "\u26a0\ufe0f **Also move the runtime in this PR.** In the Dockerfile, change `gcr.io/distroless/nodejs<old>-debian13` to `nodejs{{{newMajor}}}-debian13` and re-pin its digest (`docker buildx imagetools inspect gcr.io/distroless/nodejs{{{newMajor}}}-debian13:nonroot`). CI's Node-major guard stays red until builder, CI and runtime all run Node {{{newMajor}}}."
       ]
     },
     {
-      "description": "No major ever automerges — not express, not the MCP SDK, not pnpm, not the Node or distroless base. Placed after the automerge rules so it overrides all of them; the npm rule's bumpVersion still applies, so a major arrives as a reviewable PR that already carries its version bump.",
-      "matchUpdateTypes": ["major"],
+      "description": "No major ever automerges \u2014 not express, not the MCP SDK, not pnpm, not the Node or distroless base. Placed after the automerge rules so it overrides all of them; the npm rule's bumpVersion still applies, so a major arrives as a reviewable PR that already carries its version bump.",
+      "matchUpdateTypes": [
+        "major"
+      ],
       "automerge": false
     },
     {
       "description": "Betterleaks: never automerge. The workflow pins the release checksum, which Renovate cannot derive, so the scan fails until a human copies it in. A new release can also ship new rules that flag old commits; review those before baselining them in .betterleaksignore.",
-      "matchDepNames": ["betterleaks/betterleaks"],
+      "matchDepNames": [
+        "betterleaks/betterleaks"
+      ],
       "automerge": false,
-      "prBodyNotes": ["⚠️ **Also update `BETTERLEAKS_SHA256` in this PR**: copy the `betterleaks_{{{newVersion}}}_linux_x64.tar.gz` line from https://github.com/betterleaks/betterleaks/releases/download/v{{{newVersion}}}/checksums.txt. The secret scan fails its checksum check until it matches."]
+      "prBodyNotes": [
+        "\u26a0\ufe0f **Also update `BETTERLEAKS_SHA256` in this PR**: copy the `betterleaks_{{{newVersion}}}_linux_x64.tar.gz` line from https://github.com/betterleaks/betterleaks/releases/download/v{{{newVersion}}}/checksums.txt. The secret scan fails its checksum check until it matches."
+      ]
     }
   ]
 }
