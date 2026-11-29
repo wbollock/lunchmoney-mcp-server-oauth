@@ -6,7 +6,7 @@ import { join } from "node:path";
 export function openStore(dir) {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const file = join(dir, "oauth-state.json");
-  let s = { revoked: {}, used: {} }; // revoked: familyId -> time, used: jti -> exp (unix s)
+  let s = { revoked: {}, used: {}, approved: {} }; // revoked: familyId -> time, used: jti -> exp (unix s), approved: clientKey -> time
   try { s = { ...s, ...JSON.parse(readFileSync(file, "utf8")) }; } catch (e) { if (e.code !== "ENOENT") throw e; }
   const save = () => {
     const tmp = file + ".tmp";
@@ -29,6 +29,9 @@ export function openStore(dir) {
       return true;
     },
     revoke(family) { s.revoked[family] = now(); save(); },
+    // A client that has had a code exchanged is approved for good, so the app can reconnect later.
+    markApproved(clientKey) { if (!s.approved[clientKey]) { s.approved[clientKey] = now(); save(); } },
+    isApproved: (clientKey) => clientKey in s.approved,
     isRevoked: (family) => family in s.revoked,
   };
 }

@@ -1,4 +1,10 @@
-# Deploying with Flux
+# Deploying with Flux (alternative, not the path in use)
+
+> **The tested, documented deployment is Docker Compose behind Caddy on the Blair host: see
+> [`RUNBOOK.md`](RUNBOOK.md).** These Kubernetes manifests are kept as an alternative. They predate the registration
+> window and 2FA (the CLI works the same with `kubectl exec`), and must only ever be applied to a cluster made for this
+> app. Check `kubectl config current-context` first.
+
 
 Manifests for `https://lunchmoney.wboll.dev/mcp`. These were written without access to your
 cluster, so check the assumptions below. Move this directory into your Flux repository (for example

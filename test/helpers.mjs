@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadConfig } from "../config.mjs";
 import { createApp } from "../server.mjs";
+import { createOwner, totpCode, totpStep } from "../owner.mjs";
 
 export const SECRET = "test-secret-0123456789abcdef0123456789abcdef";
 export const CB = "https://claude.ai/api/mcp/auth_callback";
@@ -34,7 +35,10 @@ export const fakeLm = (calls = []) => ({
   },
 });
 
-export async function boot(over = {}, lm = fakeLm()) {
+// base -> { owner, secret, clock }, so the helpers below can open the registration window and make 2FA codes.
+const ctxs = new Map();
+
+export async function boot(over = {}, lm = fakeLm(), { totp = true } = {}) {
   const srv = createServer();
   await new Promise((r) => srv.listen(0, "127.0.0.1", r));
   const base = `http://127.0.0.1:${srv.address().port}`;
@@ -42,23 +46,40 @@ export async function boot(over = {}, lm = fakeLm()) {
     LUNCHMONEY_API_TOKEN: "x", MCP_AUTH_TOKEN: SECRET, BASE_URL: base, DATA_DIR: mkdtempSync(join(tmpdir(), "lm-")),
     DATA_PATH_ALLOWED_CIDRS: "", ...over,
   });
-  const { app } = createApp(cfg, { lm });
+  // The 2FA clock is ours to move: a code works once, so each sign-in in a test needs a later time-step.
+  const clock = { ms: Date.now(), tick() { this.ms += 31_000; return this.ms; } };
+  const owner = createOwner(cfg.dataDir, cfg.password, { nowMs: () => clock.ms });
+  const secret = totp ? owner.setupTotp({ force: true }).secret : null;
+  const { app } = createApp(cfg, { lm, clock: () => clock.ms });
   srv.on("request", app);
-  return { base, cfg, close: () => { srv.closeAllConnections(); srv.close(); }, srv };
+  ctxs.set(base, { owner, secret, clock, cfg });
+  return { base, cfg, owner, secret, clock, close: () => { srv.closeAllConnections(); srv.close(); }, srv };
 }
+
+export const ctxOf = (base) => ctxs.get(base);
+/** A valid 2FA code for the clock's current time-step. */
+export const codeFor = (base) => { const c = ctxs.get(base); return totpCode(c.secret, totpStep(c.clock.ms)); };
 
 export const form = (url, body, headers = {}) => fetch(url, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", ...headers }, body: new URLSearchParams(body), redirect: "manual" });
 export const json = (url, body, headers = {}) => fetch(url, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body), redirect: "manual" });
 
-export async function connect(base, { redirect = CB, secret = SECRET, headers = {} } = {}) {
-  const reg = await json(base + "/register", { client_name: "Claude", redirect_uris: [redirect] }, headers);
-  const { client_id } = await reg.json();
+/** Registers an app the way the owner allows it: open the window, then register. */
+export async function reg(base, body, headers = {}) {
+  ctxs.get(base).owner.openWindow();
+  return json(base + "/register", body, headers);
+}
+
+export async function connect(base, { redirect = CB, secret = SECRET, headers = {}, code } = {}) {
+  const c = ctxs.get(base);
+  const registered = await reg(base, { client_name: "Claude", redirect_uris: [redirect] }, headers);
+  const { client_id } = await registered.json();
   const verifier = randomBytes(32).toString("base64url");
   const challenge = createHash("sha256").update(verifier).digest("base64url");
   const q = new URLSearchParams({ response_type: "code", client_id, redirect_uri: redirect, state: "s1", code_challenge: challenge, code_challenge_method: "S256", resource: base + "/mcp" });
   const page = await fetch(`${base}/authorize?${q}`, { headers, redirect: "manual" });
   const txn = /name="txn" value="([^"]+)"/.exec(await page.text())?.[1];
-  const consent = await form(base + "/consent", { txn, password: secret }, headers);
+  c.clock.tick();
+  const consent = await form(base + "/consent", { txn, password: secret, code: code ?? codeFor(base) }, headers);
   const loc = new URL(consent.headers.get("location"));
   return { client_id, verifier, code: loc.searchParams.get("code"), loc, redirect };
 }

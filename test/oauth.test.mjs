@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { boot, connect, exchange, refresh, form, json, CB, SECRET } from "./helpers.mjs";
+import { boot, connect, exchange, refresh, form, json, CB, SECRET, reg } from "./helpers.mjs";
 
 test("metadata: S256 only, public clients, scope lm.read, resource_metadata path", async () => {
   const { base, close } = await boot();
@@ -19,20 +19,20 @@ test("metadata: S256 only, public clients, scope lm.read, resource_metadata path
 
 test("registration accepts only the two Claude callbacks", async () => {
   const { base, close } = await boot();
-  for (const ok of [CB, "https://claude.com/api/mcp/auth_callback"]) assert.equal((await json(base + "/register", { redirect_uris: [ok] })).status, 201);
+  for (const ok of [CB, "https://claude.com/api/mcp/auth_callback"]) assert.equal((await reg(base, { redirect_uris: [ok] })).status, 201);
   for (const bad of ["https://evil.example/cb", "http://claude.ai/api/mcp/auth_callback", "https://claude.ai/api/mcp/auth_callback/x", "http://localhost:6274/oauth/callback", "https://claude.ai.evil.example/api/mcp/auth_callback"]) {
-    const r = await json(base + "/register", { redirect_uris: [bad] });
+    const r = await reg(base, { redirect_uris: [bad] });
     assert.equal(r.status, 400, bad);
     assert.equal((await r.json()).error, "invalid_redirect_uri");
   }
-  assert.equal((await json(base + "/register", { redirect_uris: [CB], token_endpoint_auth_method: "client_secret_basic" })).status, 400);
+  assert.equal((await reg(base, { redirect_uris: [CB], token_endpoint_auth_method: "client_secret_basic" })).status, 400);
   close();
 });
 
 test("registration is rate limited", async () => {
   const { base, close } = await boot();
   let last;
-  for (let i = 0; i < 12; i++) last = await json(base + "/register", { redirect_uris: [CB] });
+  for (let i = 0; i < 12; i++) last = await reg(base, { redirect_uris: [CB] });
   assert.equal(last.status, 429);
   assert.ok(last.headers.get("retry-after"));
   close();
@@ -75,7 +75,7 @@ test("PKCE: wrong verifier, plain and missing method are refused", async () => {
   const { base, close } = await boot();
   const c = await connect(base);
   assert.equal((await exchange(base, { ...c, verifier: "x".repeat(43) })).status, 400);
-  const { client_id } = await (await json(base + "/register", { redirect_uris: [CB] })).json();
+  const { client_id } = await (await reg(base, { redirect_uris: [CB] })).json();
   for (const extra of [{ code_challenge_method: "plain" }, { code_challenge_method: "" }, { code_challenge: "short" }]) {
     const q = new URLSearchParams({ response_type: "code", client_id, redirect_uri: CB, state: "s", code_challenge: "A".repeat(43), code_challenge_method: "S256", ...extra });
     const r = await fetch(`${base}/authorize?${q}`, { redirect: "manual" });
@@ -87,7 +87,7 @@ test("PKCE: wrong verifier, plain and missing method are refused", async () => {
 
 test("authorize refuses unregistered redirects, other scopes and other resources", async () => {
   const { base, close } = await boot();
-  const { client_id } = await (await json(base + "/register", { redirect_uris: [CB] })).json();
+  const { client_id } = await (await reg(base, { redirect_uris: [CB] })).json();
   const mk = (o) => `${base}/authorize?${new URLSearchParams({ response_type: "code", client_id, redirect_uri: CB, state: "s", code_challenge: "A".repeat(43), code_challenge_method: "S256", ...o })}`;
   assert.equal((await fetch(mk({ redirect_uri: "https://evil.example/cb" }), { redirect: "manual" })).status, 400);
   assert.equal((await fetch(mk({ redirect_uri: "https://claude.com/api/mcp/auth_callback" }), { redirect: "manual" })).status, 400, "not registered for this client");
@@ -102,7 +102,7 @@ test("authorize refuses unregistered redirects, other scopes and other resources
 
 test("consent: wrong password gives nothing, and lockout follows repeated guesses", async () => {
   const { base, close } = await boot();
-  const { client_id } = await (await json(base + "/register", { redirect_uris: [CB] })).json();
+  const { client_id } = await (await reg(base, { redirect_uris: [CB] })).json();
   const q = new URLSearchParams({ response_type: "code", client_id, redirect_uri: CB, state: "s", code_challenge: "A".repeat(43), code_challenge_method: "S256" });
   const txn = /name="txn" value="([^"]+)"/.exec(await (await fetch(`${base}/authorize?${q}`)).text())[1];
   const bad = await form(base + "/consent", { txn, password: "nope" });
@@ -117,7 +117,7 @@ test("consent: wrong password gives nothing, and lockout follows repeated guesse
 
 test("client name is shown escaped", async () => {
   const { base, close } = await boot();
-  const { client_id } = await (await json(base + "/register", { client_name: "<script>alert(1)</script>", redirect_uris: [CB] })).json();
+  const { client_id } = await (await reg(base, { client_name: "<script>alert(1)</script>", redirect_uris: [CB] })).json();
   const q = new URLSearchParams({ response_type: "code", client_id, redirect_uri: CB, state: "s", code_challenge: "A".repeat(43), code_challenge_method: "S256" });
   const html = await (await fetch(`${base}/authorize?${q}`)).text();
   assert.ok(!html.includes("<script>alert") && html.includes("&lt;script&gt;"));
@@ -197,15 +197,15 @@ test("address list: off by default, set by env, and a CLI flag overrides the env
 
 test("the consent page may redirect to every configured callback origin and no others", async () => {
   const s = await boot({ EXTRA_REDIRECT_URIS: "http://localhost:6274/oauth/callback,https://inspector.example.com/cb" });
-  const { client_id } = await (await json(s.base + "/register", { redirect_uris: ["http://localhost:6274/oauth/callback"] })).json();
+  const { client_id } = await (await reg(s.base, { redirect_uris: ["http://localhost:6274/oauth/callback"] })).json();
   const q = new URLSearchParams({ response_type: "code", client_id, redirect_uri: "http://localhost:6274/oauth/callback", state: "s", code_challenge: "A".repeat(43), code_challenge_method: "S256" });
   const csp = (await fetch(`${s.base}/authorize?${q}`)).headers.get("content-security-policy");
   assert.match(csp, /form-action 'self' https:\/\/claude\.ai https:\/\/claude\.com http:\/\/localhost:6274 https:\/\/inspector\.example\.com;/);
   assert.doesNotMatch(csp, /unsafe-inline|\*/);
   s.close();
   const plain = await boot();
-  const reg = await (await json(plain.base + "/register", { redirect_uris: [CB] })).json();
-  const q2 = new URLSearchParams({ response_type: "code", client_id: reg.client_id, redirect_uri: CB, state: "s", code_challenge: "A".repeat(43), code_challenge_method: "S256" });
+  const registered = await (await reg(plain.base, { redirect_uris: [CB] })).json();
+  const q2 = new URLSearchParams({ response_type: "code", client_id: registered.client_id, redirect_uri: CB, state: "s", code_challenge: "A".repeat(43), code_challenge_method: "S256" });
   assert.match((await fetch(`${plain.base}/authorize?${q2}`)).headers.get("content-security-policy"), /form-action 'self' https:\/\/claude\.ai https:\/\/claude\.com;/);
   plain.close();
 });

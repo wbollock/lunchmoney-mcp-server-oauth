@@ -1,0 +1,41 @@
+# Lunch Money MCP (https://lunchmoney.wboll.dev). Read-only connector for claude.ai; see README.md.
+# Lives next to Blair on the same host: ~/docker/lunchmoney-mcp/, behind the same Caddy.
+#
+# First deploy and updates: see deploy/RUNBOOK.md. The image is pinned by digest, never by tag.
+services:
+    lunchmoney-mcp:
+        # Replace the digest with the one from the release's checksums.txt (see the runbook).
+        image: 'ghcr.io/wbollock/lunchmoney-mcp@sha256:REPLACE_WITH_THE_RELEASE_DIGEST'
+        container_name: lunchmoney-mcp
+        restart: unless-stopped
+        user: '1000:1000'           # state files owned by wbollock, like Blair, for easy backups
+        read_only: true
+        cap_drop: [ALL]
+        security_opt: ['no-new-privileges:true']
+        environment:
+            BASE_URL: 'https://lunchmoney.wboll.dev'
+            PORT: '3000'
+            DATA_DIR: '/data'
+            # Caddy (host network) is the one proxy in front of this container.
+            TRUST_PROXY_HOPS: '1'
+            # The two secrets come from ./.env, which you create by hand (mode 0600). Never commit it.
+            LUNCHMONEY_API_TOKEN: '${LUNCHMONEY_API_TOKEN:?set it in .env}'
+            MCP_AUTH_TOKEN: '${MCP_AUTH_TOKEN:?set it in .env}'
+            # Optional extra lock, off by default: DATA_PATH_ALLOWED_CIDRS: '160.79.104.0/21,153.61.208.0/20'
+        volumes:
+            - './data:/data'        # oauth-state.json, totp.json (encrypted), window.json, net-worth.jsonl
+        tmpfs:
+            - /tmp
+        ports:
+            - '127.0.0.1:8073:3000'
+        healthcheck:
+            test: ['CMD', '/nodejs/bin/node', '-e', "require('http').get('http://127.0.0.1:3000/healthz',r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))"]
+            interval: 30s
+            timeout: 5s
+            retries: 3
+            start_period: 15s
+        deploy:
+            resources:
+                limits:
+                    cpus: '0.25'
+                    memory: 192M

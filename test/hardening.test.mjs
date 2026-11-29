@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createLm, installGetOnlyFetch } from "../lm.mjs";
 import { createSnapshots } from "../snapshots.mjs";
-import { boot, connect, exchange, rpc, fakeLm } from "./helpers.mjs";
+import { boot, connect, exchange, rpc, fakeLm, reg } from "./helpers.mjs";
 
 test("redirects are never followed", async () => {
   let seen;
@@ -65,6 +65,9 @@ test("check-digest.sh accepts only a real 64-hex digest", () => {
   const run = (image) => spawnSync("sh", ["deploy/check-digest.sh"], { input: `        image: ${image}\n`, encoding: "utf8" });
   const good = "a".repeat(63) + "1";
   assert.equal(run(`ghcr.io/x/y@sha256:${good}`).status, 0);
+  assert.equal(run(`'ghcr.io/x/y@sha256:${good}'`).status, 0, "compose-style single quotes");
+  assert.equal(run(`"ghcr.io/x/y@sha256:${good}"`).status, 0, "double quotes");
+  assert.notEqual(run("'ghcr.io/wbollock/lunchmoney-mcp@sha256:REPLACE_WITH_THE_RELEASE_DIGEST'").status, 0, "the placeholder in the shipped compose file");
   for (const bad of [`ghcr.io/x/y@sha256:${"0".repeat(64)}`, "ghcr.io/x/y:latest", "ghcr.io/x/y@sha256:abc", `ghcr.io/x/y@sha256:${"a".repeat(64)}zz`, `ghcr.io/x/y@sha256:${"g".repeat(64)}`, `ghcr.io/x/y@sha256:${"A".repeat(64)}`, `ghcr.io/${"x".repeat(80)}/y@sha256:1234`]) {
     assert.notEqual(run(bad).status, 0, bad);
   }

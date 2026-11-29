@@ -7,15 +7,17 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import { loadConfig } from "./config.mjs";
 import { createOAuth } from "./oauth.mjs";
 import { openStore } from "./store.mjs";
+import { createOwner } from "./owner.mjs";
 import { createLm, installGetOnlyFetch } from "./lm.mjs";
 import { createSnapshots } from "./snapshots.mjs";
 import { registerTools } from "./tools.mjs";
 import { audit, who } from "./audit.mjs";
 
-export function createApp(cfg, { lm = createLm(cfg.apiToken), snapshots } = {}) {
+export function createApp(cfg, { lm = createLm(cfg.apiToken), snapshots, clock = () => Date.now() } = {}) {
   const store = openStore(cfg.dataDir);
   snapshots ??= createSnapshots(cfg.dataDir, lm, (e) => audit(e));
-  const { router, requireAuth } = createOAuth({ baseUrl: cfg.baseUrl, password: cfg.password, redirectUris: cfg.redirectUris, store });
+  const owner = createOwner(cfg.dataDir, cfg.password, { nowMs: clock }); // 2FA, the registration window, disconnect-all
+  const { router, requireAuth } = createOAuth({ baseUrl: cfg.baseUrl, password: cfg.password, redirectUris: cfg.redirectUris, store, owner });
 
   const app = express();
   app.disable("x-powered-by");
@@ -52,7 +54,7 @@ export function createApp(cfg, { lm = createLm(cfg.apiToken), snapshots } = {}) 
   });
   app.all("/mcp", requireAuth, (_req, res) => res.status(405).set("Allow", "POST").json({ jsonrpc: "2.0", error: { code: -32000, message: "stateless server: use POST" }, id: null }));
   app.use((_req, res) => res.status(404).type("text/plain").send("not found"));
-  return { app, snapshots };
+  return { app, snapshots, owner };
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {

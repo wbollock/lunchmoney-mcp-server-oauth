@@ -12,6 +12,8 @@ reduced and hardened. It can never change anything in Lunch Money.
 | About 60 tools from `@akutishevsky/lunchmoney-mcp`, including create, update and delete | **Eight read tools**, written here. The upstream package is no longer a dependency |
 | Any https redirect URI accepted at registration | **Only** `https://claude.ai/api/mcp/auth_callback` and `https://claude.com/api/mcp/auth_callback` |
 | Stateless signed tokens: refresh tokens can be reused, nothing can be revoked | Single-use codes and refresh tokens, **reuse revokes the grant**, `POST /revoke`, state kept in `/data` |
+| A shared password was the only sign-in | Password **plus a TOTP code** at consent (secret encrypted at rest, each code works once) |
+| Anyone could register an app | Registration is closed unless the owner opens a **10-minute, one-use window**; never-approved apps go stale in ~10 minutes |
 | 90-day refresh, 120 s codes | 30-day refresh, 60 s codes, 1-hour access tokens |
 | Rate limits left to the reverse proxy | In-process limits on every endpoint, plus a lockout after repeated wrong passwords |
 | No CSP on the consent page, wildcard CORS everywhere | CSP, no framing, `no-store`; CORS only on discovery documents |
@@ -49,6 +51,18 @@ your accounts are typed.
 Use a Lunch Money API token you created for this connector (for example `claude-duet-mcp`) so you
 can revoke it on its own. Lunch Money tokens are not read-only on their own; points 1 to 4 are what
 keep this server read-only.
+
+## Owner controls
+
+There is no admin web page. The owner uses a small CLI inside the container:
+
+```sh
+docker compose exec lunchmoney-mcp /nodejs/bin/node cli.mjs status | totp-setup | open-registration | revoke-all
+```
+
+`totp-setup` creates the 2FA secret (shown once). `open-registration` is the "allow a new app" step: it lets one app
+register in the next ten minutes. `revoke-all` disconnects every app at once. Deployment on the Blair host, with
+backup and rollback, is in [`deploy/RUNBOOK.md`](deploy/RUNBOOK.md).
 
 ## Configuration
 

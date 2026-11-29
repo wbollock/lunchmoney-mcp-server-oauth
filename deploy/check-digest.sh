@@ -6,6 +6,7 @@ set -eu
 images=$(grep -E '^[[:space:]]+image:' | awk '{print $2}')
 [ -n "$images" ] || { echo "no images found"; exit 1; }
 for i in $images; do
+  i=$(printf '%s' "$i" | tr -d "'\"")  # compose files quote the image string
   case "$i" in
     *@sha256:*) digest=${i##*@sha256:} ;;
     *) echo "not pinned by digest: $i"; exit 1 ;;

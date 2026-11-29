@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { boot, connect, exchange, rpc, fakeLm } from "./helpers.mjs";
+import { boot, connect, exchange, rpc, fakeLm, reg } from "./helpers.mjs";
 import { TOOL_NAMES, window } from "../tools.mjs";
 import { createLm, installGetOnlyFetch } from "../lm.mjs";
 import { createSnapshots, summarize } from "../snapshots.mjs";

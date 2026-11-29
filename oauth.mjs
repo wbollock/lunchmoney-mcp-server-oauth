@@ -19,6 +19,7 @@ const CODE_TTL_S = 60;
 const TXN_TTL_S = 600;
 const ACCESS_TTL_S = 3600;
 const REFRESH_TTL_S = 30 * 24 * 3600;
+const CLIENT_FRESH_S = 11 * 60; // an app that was never approved must be authorized soon after it registered
 
 const b64url = (buf) => Buffer.from(buf).toString("base64url");
 const sha256 = (s) => createHash("sha256").update(s).digest();
@@ -27,9 +28,9 @@ const safeEqual = (a, b) => timingSafeEqual(sha256(a), sha256(b));
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const clientKey = (clientId) => b64url(sha256(String(clientId)));
 
-const STYLE = `:root{color-scheme:light dark}body{font-family:system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;margin:0;background:Canvas;color:CanvasText}form,main{border:1px solid color-mix(in srgb,CanvasText 20%,transparent);border-radius:12px;padding:2rem;max-width:24rem;width:90%}h1{font-size:1.1rem;margin-top:0}p{font-size:.9rem}.m{opacity:.75}input,button{width:100%;box-sizing:border-box;padding:.6rem;border-radius:8px;font-size:1rem}input{border:1px solid color-mix(in srgb,CanvasText 30%,transparent)}button{margin-top:.75rem;border:none;background:#2f6f4f;color:#fff;cursor:pointer}.err{color:#b3261e}`;
+const STYLE = `:root{color-scheme:light dark}body{font-family:system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;margin:0;background:Canvas;color:CanvasText}form,main{border:1px solid color-mix(in srgb,CanvasText 20%,transparent);border-radius:12px;padding:2rem;max-width:24rem;width:90%}h1{font-size:1.1rem;margin-top:0}p{font-size:.9rem}.m{opacity:.75}input,button{width:100%;box-sizing:border-box;padding:.6rem;border-radius:8px;font-size:1rem}input{border:1px solid color-mix(in srgb,CanvasText 30%,transparent)}input+input{margin-top:.5rem}button{margin-top:.75rem;border:none;background:#2f6f4f;color:#fff;cursor:pointer}.err{color:#b3261e}`;
 
-export function createOAuth({ baseUrl, password, redirectUris, store, serviceName = "lunchmoney-mcp" }) {
+export function createOAuth({ baseUrl, password, redirectUris, store, owner, serviceName = "lunchmoney-mcp" }) {
   const issuer = baseUrl.replace(/\/+$/, "");
   const resource = `${issuer}/mcp`;
   const key = Buffer.from(hkdfSync("sha256", password, "lunchmoney-mcp-oauth", "signing-key-v2", 32));
@@ -90,6 +91,12 @@ export function createOAuth({ baseUrl, password, redirectUris, store, serviceNam
     const bad = (error, d) => res.status(400).json({ error, error_description: d });
     if (!Array.isArray(uris) || !uris.length || uris.length > 5 || !uris.every((u) => redirectUris.includes(u))) return bad("invalid_redirect_uri", "only the Claude callback URLs are accepted");
     if (method !== undefined && method !== "none") return bad("invalid_client_metadata", "only public clients are supported");
+    // Registration is closed unless the owner opened the window (cli.mjs open-registration). It is
+    // consumed by this one registration, so a stranger cannot create an app for the owner to approve.
+    if (!owner.takeWindow()) {
+      audit("oauth.registration_denied", {});
+      return res.status(403).json({ error: "access_denied", error_description: "registration is closed: the owner must open it first (cli.mjs open-registration), then add the connector again" });
+    }
     const clean = String(name ?? "").replace(/[\p{C}]/gu, "").trim().slice(0, 100) || "MCP client";
     const client_id = sign({ t: "client", ru: uris, name: clean, iat: now(), jti: randomBytes(8).toString("hex") });
     audit("oauth.register", {});
@@ -104,6 +111,7 @@ export function createOAuth({ baseUrl, password, redirectUris, store, serviceNam
     const client = verify(q.client_id, "client");
     if (!client) return plain(res, 400, "Unknown app. Remove the connector and add it again.");
     if (typeof q.redirect_uri !== "string" || !client.ru.includes(q.redirect_uri) || !redirectUris.includes(q.redirect_uri)) return plain(res, 400, "The callback address is not allowed.");
+    if (!store.isApproved(clientKey(q.client_id)) && client.iat < now() - CLIENT_FRESH_S) return plain(res, 400, "This app's registration expired. Open registration again, then add the connector again.");
     const back = (error, desc) => {
       const u = new URL(q.redirect_uri);
       u.searchParams.set("error", error); u.searchParams.set("error_description", desc);
@@ -122,20 +130,27 @@ export function createOAuth({ baseUrl, password, redirectUris, store, serviceNam
   const consentForm = (txn, name, redirect, error) => `<form method="post" action="/consent" autocomplete="off">
 <h1>${esc(serviceName)}</h1>
 <p><strong>${esc(name)}</strong> asks to <strong>read</strong> your Lunch Money accounts, transactions, budget and categories. It cannot change anything.</p>
-<p class="m">That name was supplied by the app and is not verified. After you approve you return to <code>${esc(new URL(redirect).host)}</code>. Enter the access token (<code>MCP_AUTH_TOKEN</code>) to approve.</p>
+<p class="m">That name was supplied by the app and is not verified. After you approve you return to <code>${esc(new URL(redirect).host)}</code>. Enter your access token and the 6-digit code from your authenticator app to approve.</p>
 ${error ? `<p class="err" role="alert">${esc(error)}</p>` : ""}
-<input type="hidden" name="txn" value="${esc(txn)}"><input type="password" name="password" placeholder="Access token" required autofocus><button type="submit">Authorize</button></form>`;
+<input type="hidden" name="txn" value="${esc(txn)}"><input type="password" name="password" placeholder="Access token" required autofocus><input type="text" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="6-digit code" required><button type="submit">Authorize</button></form>`;
 
   router.post("/consent", express.urlencoded({ extended: false, limit: "16kb" }), async (req, res) => {
     const txn = verify(req.body?.txn, "txn");
     if (!txn) return plain(res, 400, "This request expired. Start again from Claude.");
     const wait = limits.consent.take(req.ip);
     if (wait || locked()) return plain(res, 429, "Too many attempts. Try again later.");
-    if (!req.body.password || !safeEqual(String(req.body.password), password)) {
+    if (!owner.totpConfigured()) {
+      return plain(res, 503, "Two-factor authentication is not set up, so nothing can be approved. The owner must run cli.mjs totp-setup.");
+    }
+    // The password first: a code is spent only once the password is right, so a mistyped password does
+    // not burn the owner's code. The reply and the delay are the same either way.
+    const passwordOk = !!req.body.password && safeEqual(String(req.body.password), password);
+    const codeOk = passwordOk && owner.verifyTotp(req.body.code);
+    if (!(passwordOk && codeOk)) {
       wrongPasswords.push(Date.now());
       audit("oauth.consent_denied", {});
       await new Promise((r) => setTimeout(r, 750));
-      return html(res, 401, consentForm(req.body.txn, txn.name, txn.redirect_uri, "Wrong access token."));
+      return html(res, 401, consentForm(req.body.txn, txn.name, txn.redirect_uri, "Wrong access token or code."));
     }
     const fid = randomBytes(12).toString("hex");
     const code = sign({ t: "code", fid, cid: txn.cid, redirect_uri: txn.redirect_uri, challenge: txn.challenge, exp: now() + CODE_TTL_S, jti: randomBytes(8).toString("hex") });
@@ -148,9 +163,9 @@ ${error ? `<p class="err" role="alert">${esc(error)}</p>` : ""}
   });
 
   const issue = (fid, cid) => ({
-    access_token: sign({ t: "access", fid, aud: resource, scope: SCOPE, exp: now() + ACCESS_TTL_S, jti: randomBytes(8).toString("hex") }),
+    access_token: sign({ t: "access", fid, aud: resource, scope: SCOPE, iat: now(), exp: now() + ACCESS_TTL_S, jti: randomBytes(8).toString("hex") }),
     token_type: "Bearer", expires_in: ACCESS_TTL_S, scope: SCOPE,
-    refresh_token: sign({ t: "refresh", fid, cid, exp: now() + REFRESH_TTL_S, jti: randomBytes(8).toString("hex") }),
+    refresh_token: sign({ t: "refresh", fid, cid, iat: now(), exp: now() + REFRESH_TTL_S, jti: randomBytes(8).toString("hex") }),
   });
 
   router.post("/token", express.urlencoded({ extended: false, limit: "16kb" }), (req, res) => {
@@ -168,12 +183,13 @@ ${error ? `<p class="err" role="alert">${esc(error)}</p>` : ""}
       if (b.resource !== undefined && b.resource !== resource) return fail("invalid_target", `resource must be ${resource}`);
       const verifier = String(b.code_verifier ?? "");
       if (!/^[A-Za-z0-9\-._~]{43,128}$/.test(verifier) || !safeEqual(b64url(sha256(verifier)), code.challenge)) return fail("invalid_grant", "PKCE verification failed");
+      store.markApproved(code.cid);
       audit("oauth.token_issued", { who: who(code.fid) });
       return res.json(issue(code.fid, code.cid));
     }
     if (b.grant_type === "refresh_token") {
       const rt = verify(b.refresh_token, "refresh");
-      if (!rt || store.isRevoked(rt.fid)) return fail("invalid_grant", "invalid, expired or revoked refresh token");
+      if (!rt || store.isRevoked(rt.fid) || (rt.iat ?? 0) <= owner.notBefore()) return fail("invalid_grant", "invalid, expired or revoked refresh token");
       if (!b.client_id || clientKey(b.client_id) !== rt.cid) return fail("invalid_grant", "client mismatch");
       if (!store.consume(rt.jti, rt.exp)) { store.revoke(rt.fid); audit("oauth.refresh_reuse", { who: who(rt.fid) }); return fail("invalid_grant", "refresh token already used; the connection is revoked"); }
       audit("oauth.token_refreshed", { who: who(rt.fid) });
@@ -203,7 +219,7 @@ ${error ? `<p class="err" role="alert">${esc(error)}</p>` : ""}
     if (!header) return challenge(null);
     const m = /^Bearer\s+(\S+)$/i.exec(header);
     const p = m && verify(m[1], "access");
-    if (!p || p.aud !== resource || p.scope !== SCOPE || store.isRevoked(p.fid)) return challenge("invalid_token");
+    if (!p || p.aud !== resource || p.scope !== SCOPE || store.isRevoked(p.fid) || (p.iat ?? 0) <= owner.notBefore()) return challenge("invalid_token");
     const wait = limits.mcp.take(p.fid);
     if (wait) return tooMany(res, wait);
     req.grant = p.fid;
