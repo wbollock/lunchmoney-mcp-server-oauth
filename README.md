@@ -27,7 +27,7 @@ All have `readOnlyHint: true`.
 | Tool | What it returns |
 | --- | --- |
 | `get_accounts` | Manual and synced accounts with balances |
-| `list_transactions` | Transactions in a window of at most 366 days, at most 500 rows per call |
+| `list_transactions` | Transactions in a window of at most 366 days, **newest first** (page to older ones with `offset`), at most 500 rows per call |
 | `spending_by_category` | Spending per category over at most a year (income, excluded categories and credits left out) |
 | `get_budget` | Budget summary for a period, default the current month |
 | `list_recurring` | Recurring items |

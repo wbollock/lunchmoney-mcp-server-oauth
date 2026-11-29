@@ -10,7 +10,9 @@ import { createOwner, totpCode, totpStep } from "../owner.mjs";
 export const SECRET = "test-secret-0123456789abcdef0123456789abcdef";
 export const CB = "https://claude.ai/api/mcp/auth_callback";
 
-export const fakeLm = (calls = []) => ({
+// Behaves like the real API where it matters: transactions come back OLDEST first, filtered by date range.
+// Pass rows to use your own data; order "desc" or "shuffled" makes the API return another order.
+export const fakeLm = (calls = [], { rows = null, order = "asc" } = {}) => ({
   async get(path, params = {}) {
     calls.push({ path, params });
     switch (path) {
@@ -19,14 +21,19 @@ export const fakeLm = (calls = []) => ({
       case "/categories": return { categories: [{ id: 10, name: "Groceries" }, { id: 11, name: "Salary", is_income: true }, { id: 12, name: "Transfers", exclude_from_totals: true }] };
       case "/tags": return { tags: [{ id: 5, name: "trip" }] };
       case "/transactions": {
-        const all = [
+        const source = rows ?? [
           { id: 1, date: "2026-11-01", payee: "Market", amount: "40.00", to_base: 40, category_id: 10 },
           { id: 2, date: "2026-11-02", payee: "Market", amount: "60.00", to_base: 60, category_id: 10 },
           { id: 3, date: "2026-11-03", payee: "Employer", amount: "-3000.00", to_base: -3000, category_id: 11 },
           { id: 4, date: "2026-11-04", payee: "Bank", amount: "500.00", to_base: 500, category_id: 12 },
           { id: 5, date: "2026-11-05", payee: "Cafe", amount: "7.00", to_base: 7, category_id: null },
         ];
-        return { transactions: all.slice(params.offset ?? 0, (params.offset ?? 0) + params.limit), has_more: false };
+        let all = source.filter((t) => (!params.start_date || t.date >= params.start_date) && (!params.end_date || t.date <= params.end_date))
+          .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.id - b.id)); // oldest first, like the real API
+        if (order === "desc") all.reverse();
+        if (order === "shuffled") all = all.map((t, i) => [(i * 7919) % 104729, t]).sort((x, y) => x[0] - y[0]).map((x) => x[1]);
+        const off = params.offset ?? 0;
+        return { transactions: all.slice(off, off + params.limit), has_more: off + params.limit < all.length };
       }
       case "/summary": return { categories: [{ category_id: 10, name: "Groceries", budgeted: 400, spent: 100 }] };
       case "/recurring_items": return { recurring_items: [{ id: 7, payee: "Netflix", amount: "15.99" }] };
