@@ -19,12 +19,12 @@ env:
   # context excludes (.dockerignore). A push that touches none of these
   # produces a byte-identical image, so it builds, publishes and releases
   # nothing. Keep in sync with the COPY lines in the Dockerfile.
-  IMAGE_PATHS: '^(Dockerfile|\.dockerignore|server\.mjs|oauth\.mjs|sanitize\.mjs|package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.github/workflows/image\.yml)$'
+  IMAGE_PATHS: '^(Dockerfile|\.dockerignore|[a-z]+\.mjs|package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.github/workflows/image\.yml)$'
   # The subset that changes the image *contents*, and so must ship under a new
   # version tag. Dockerfile / .dockerignore / workflow changes are deliberately
   # excluded: base-image digest bumps ride the weekly rebuild under the same
   # version.
-  VERSIONED_PATHS: '^(server\.mjs|oauth\.mjs|sanitize\.mjs|package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml)$'
+  VERSIONED_PATHS: '^([a-z]+\.mjs|package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml)$'
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -165,23 +165,25 @@ jobs:
         run: pnpm install --frozen-lockfile --prod
 
       - name: Syntax check
+        run: for f in *.mjs; do node --check "$f"; done
+
+      - name: Tests
+        # OAuth flow, PKCE, single-use codes and refresh rotation, the Claude-only redirect
+        # list, the data-path IP gate, the eight read-only tools and their caps, and the
+        # GET-only guard. No outbound calls: Lunch Money is mocked.
+        run: node --test --test-timeout=30000 "test/*.test.mjs"
+
+      - name: Image can write /data as the non-root user
+        # A fresh Docker volume is initialised from the image, so this is the case that matters: the
+        # runtime user (uid 65532, no shell in the image) must be able to create state in /data.
         run: |
-          node --check server.mjs
-          node --check oauth.mjs
-          node --check sanitize.mjs
-
-      - name: Null-sanitizer unit tests
-        # Verifies schema-forbidden nulls are pruned while schema-permitted
-        # nulls (write-tool clear fields) are preserved.
-        run: node sanitize.test.mjs
-
-      - name: OAuth + MCP smoke test
-        # Boots the real server with dummy credentials and exercises the
-        # full OAuth 2.1 flow (discovery → DCR → consent → PKCE token
-        # exchange) plus an authenticated MCP initialize + tools/list.
-        # No outbound calls — the Lunch Money API is only hit by tool
-        # invocations, which the test doesn't perform.
-        run: node smoke-test.mjs
+          set -euo pipefail
+          docker build -q -t lm-readonly:ci .
+          docker run --rm --entrypoint /nodejs/bin/node lm-readonly:ci -e "
+            const fs = require('fs');
+            if (process.getuid() !== 65532) throw new Error('not running as 65532: ' + process.getuid());
+            fs.writeFileSync('/data/probe', 'ok');
+            console.log('wrote /data as uid', process.getuid());"
 
       - name: Audit (moderate+)
         # On main, any moderate+ advisory fails. On a PR, only advisories the
@@ -243,25 +245,18 @@ jobs:
         run: |
           set -euo pipefail
           version=$(node -p "require('./package.json').version")
-          upstream=$(node -p "require('./package.json').dependencies['@akutishevsky/lunchmoney-mcp']")
           # These values come from the PR head on pull_request runs and feed
           # step outputs / image tags — reject anything that isn't a plain
           # semver-ish token so multiline or shell-meta content can't ride along.
           # Patterns live in variables: bash tokenizes unquoted < > inside
           # [[ ]] as operators before the =~ pattern is parsed.
           version_re='^[0-9A-Za-z.+-]+$'
-          upstream_re='^[0-9A-Za-z.^~<>=* +-]+$'
           if ! [[ "$version" =~ $version_re ]]; then
             echo "::error::package.json version '$version' is not a valid version token"
             exit 1
           fi
-          if ! [[ "$upstream" =~ $upstream_re ]]; then
-            echo "::error::upstream dependency range '$upstream' contains unexpected characters"
-            exit 1
-          fi
           owner=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "upstream=$upstream" >> "$GITHUB_OUTPUT"
           echo "owner=$owner" >> "$GITHUB_OUTPUT"
 
       - name: Setup QEMU
@@ -289,7 +284,7 @@ jobs:
             type=raw,value=${{ steps.meta.outputs.version }}
             type=raw,value=latest,enable=${{ github.event_name != 'pull_request' }}
           labels: |
-            app.lunchmoney-mcp.upstream-version=${{ steps.meta.outputs.upstream }}
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
 
       - name: Build (and push on non-PR)
         id: push
@@ -330,7 +325,6 @@ jobs:
         run: |
           set -euo pipefail
           version=$(node -p "require('./package.json').version")
-          upstream=$(node -p "require('./package.json').dependencies['@akutishevsky/lunchmoney-mcp']")
           owner=$(echo "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')
           if gh release view "v$version" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "release v$version already exists — nothing to do"
@@ -344,5 +338,5 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --title "v$version" \
             --generate-notes \
-            --notes "$(printf 'Image: `%s:%s` · upstream `@akutishevsky/lunchmoney-mcp` %s\n\nPinned (immutable): `%s@%s`' "$image" "$version" "$upstream" "$image" "$IMAGE_DIGEST")" \
+            --notes "$(printf 'Image: `%s:%s`\n\nPinned (immutable): `%s@%s`' "$image" "$version" "$image" "$IMAGE_DIGEST")" \
             checksums.txt

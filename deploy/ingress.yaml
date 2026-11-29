@@ -1,0 +1,52 @@
+# Written for ingress-nginx and cert-manager (assumptions: see README.md).
+#
+# Two Ingresses for one host:
+#   open  - /authorize and /consent. A browser (you) needs these, from anywhere.
+#   data  - everything Claude's servers call. Only the ranges in claude-ranges.yaml are let in.
+# The application checks the same range as a second lock. /healthz is deliberately not exposed.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: lunchmoney-mcp-open
+  namespace: lunchmoney-mcp
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+    nginx.ingress.kubernetes.io/limit-rpm: "30"
+    nginx.ingress.kubernetes.io/proxy-body-size: 16k
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts: [lunchmoney.wboll.dev]
+      secretName: lunchmoney-mcp-tls
+  rules:
+    - host: lunchmoney.wboll.dev
+      http:
+        paths:
+          - { path: /authorize, pathType: Exact, backend: { service: { name: lunchmoney-mcp, port: { name: http } } } }
+          - { path: /consent, pathType: Exact, backend: { service: { name: lunchmoney-mcp, port: { name: http } } } }
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: lunchmoney-mcp-data
+  namespace: lunchmoney-mcp
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+    nginx.ingress.kubernetes.io/whitelist-source-range: replaced-from-claude-ranges.yaml
+    nginx.ingress.kubernetes.io/limit-rpm: "300"
+    nginx.ingress.kubernetes.io/proxy-body-size: 256k
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts: [lunchmoney.wboll.dev]
+      secretName: lunchmoney-mcp-tls
+  rules:
+    - host: lunchmoney.wboll.dev
+      http:
+        paths:
+          - { path: /mcp, pathType: Exact, backend: { service: { name: lunchmoney-mcp, port: { name: http } } } }
+          - { path: /token, pathType: Exact, backend: { service: { name: lunchmoney-mcp, port: { name: http } } } }
+          - { path: /register, pathType: Exact, backend: { service: { name: lunchmoney-mcp, port: { name: http } } } }
+          - { path: /revoke, pathType: Exact, backend: { service: { name: lunchmoney-mcp, port: { name: http } } } }
+          - { path: /.well-known/oauth-authorization-server, pathType: Prefix, backend: { service: { name: lunchmoney-mcp, port: { name: http } } } }
+          - { path: /.well-known/oauth-protected-resource, pathType: Prefix, backend: { service: { name: lunchmoney-mcp, port: { name: http } } } }

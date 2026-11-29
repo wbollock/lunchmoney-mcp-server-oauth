@@ -4,10 +4,10 @@ node_modules
 README.md
 .dockerignore
 Dockerfile
-smoke-test.mjs
+
 LICENSE
 docker-compose.example.yml
 .github
 renovate.json
 CONTRIBUTING.md
-sanitize.test.mjs
+test

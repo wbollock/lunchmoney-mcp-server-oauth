@@ -1,0 +1,20 @@
+# The ONE place the optional address list lives. kustomization.yaml copies this value into the
+# data-path Ingress and the app's DATA_PATH_ALLOWED_CIDRS, so a change is a one-line edit.
+#
+# Source: Anthropic's "IP addresses" page (platform.claude.com/docs/en/api/ip-addresses), outbound
+# IPv4 addresses used for requests such as MCP tool calls. Last read 2026-11-28. They are described
+# as stable and "will not change without notice", but there is no change feed: re-read the page now
+# and then, and if connecting starts failing with 403s, check the `gate.denied` log lines (they
+# show the caller's address) against the page.
+#
+# DEFAULT: no address check ("allow all"). OAuth tokens still protect every data path, and the
+# address list is a second lock that can break by itself when ranges move. To turn it on, replace
+# the value with Anthropic's outbound ranges, for example:
+#   cidrs: "0.0.0.0/0,::/0"
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: claude-ranges
+  namespace: lunchmoney-mcp
+data:
+  cidrs: "0.0.0.0/0,::/0"
