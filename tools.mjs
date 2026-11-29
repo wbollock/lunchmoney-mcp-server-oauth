@@ -6,6 +6,8 @@ export const TOOL_NAMES = ["get_accounts", "list_transactions", "spending_by_cat
 export const MAX_ROWS = 500;
 export const MAX_DAYS = 366;
 const MAX_TEXT = 200_000;
+// How list_transactions walks a window. Exposed so the tests can shrink them.
+export const LIMITS = { chunkDays: 31, maxChunkRows: 5000, maxRequests: 60 };
 
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "use YYYY-MM-DD").refine((s) => { const t = Date.parse(s + "T00:00:00Z"); return !Number.isNaN(t) && new Date(t).toISOString().slice(0, 10) === s; }, "not a real calendar date");
 const day = (s) => Date.parse(s + "T00:00:00Z") / 86_400_000;
@@ -36,6 +38,44 @@ const trimTx = (t) => ({
   manual_account_id: t.manual_account_id ?? null, plaid_account_id: t.plaid_account_id ?? null, tag_ids: t.tag_ids ?? t.tags?.map?.((x) => x.id) ?? [],
 });
 
+// Newest first: by date, then the higher id (created later) first.
+const newestFirst = (a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : num(b.id) - num(a.id));
+
+// Lunch Money does not return transactions newest first (it returns them oldest first), so asking it
+// for "the first 5" gives the 5 oldest, and an offset counts from the oldest too. Instead of trusting
+// its order, walk the window from the newest end in date chunks, fetch each chunk completely, sort it
+// here, and stop as soon as enough rows are in hand. The result is newest first whatever order the
+// API uses, and pagination (offset) is applied to the sorted list.
+async function newestFirstRows(lm, filters, startDay, endDay, want) {
+  const rows = [];
+  const budget = { requests: 0, truncated: false };
+
+  // Every row between two days, sorted newest first. A span with too many rows is split in two (newest
+  // half first) rather than cut off, because cutting an oldest-first list drops the newest rows.
+  async function span(lo, hi) {
+    const got = [];
+    for (let offset = 0; got.length <= LIMITS.maxChunkRows; ) {
+      if (budget.requests >= LIMITS.maxRequests) { budget.truncated = true; return got.sort(newestFirst); }
+      budget.requests++;
+      const limit = Math.min(MAX_ROWS, LIMITS.maxChunkRows + 1 - got.length);
+      const page = list(await lm.get("/transactions", { ...filters, start_date: iso(lo), end_date: iso(hi), limit, offset }), "transactions");
+      got.push(...page);
+      offset += page.length;
+      if (page.length < limit) return got.sort(newestFirst); // the span is exhausted
+    }
+    if (lo >= hi) { budget.truncated = true; return got.slice(0, LIMITS.maxChunkRows).sort(newestFirst); } // one day too big to hold
+    const mid = Math.floor((lo + hi) / 2);
+    const newer = await span(mid + 1, hi);
+    const older = await span(lo, mid);
+    return [...newer, ...older];
+  }
+
+  for (let hi = endDay; hi >= startDay && rows.length < want && !budget.truncated; hi -= LIMITS.chunkDays) {
+    rows.push(...(await span(Math.max(startDay, hi - LIMITS.chunkDays + 1), hi)));
+  }
+  return { rows, truncated: budget.truncated };
+}
+
 export function registerTools(server, { lm, snapshots, record }) {
   const tool = (name, description, schema, fn) =>
     server.registerTool(name, { description, inputSchema: schema, annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } },
@@ -60,7 +100,7 @@ export function registerTools(server, { lm, snapshots, record }) {
     return { data: { accounts: rows }, rows: rows.length };
   });
 
-  tool("list_transactions", `List transactions in a date range of at most ${MAX_DAYS} days, newest first, ${MAX_ROWS} rows at most per call.`, {
+  tool("list_transactions", `List transactions in a date range of at most ${MAX_DAYS} days, newest first (same date: most recently added first), ${MAX_ROWS} rows at most per call. Use offset to page to older ones.`, {
     start_date: date.optional().describe("YYYY-MM-DD; default 30 days before end_date"),
     end_date: date.optional().describe("YYYY-MM-DD; default today"),
     category_id: z.coerce.number().int().positive().optional(),
@@ -72,9 +112,12 @@ export function registerTools(server, { lm, snapshots, record }) {
   }, async (a) => {
     const w = window(a.start_date, a.end_date, 30);
     const limit = a.limit ?? 100;
-    const res = await lm.get("/transactions", { start_date: w.start, end_date: w.end, category_id: a.category_id, manual_account_id: a.manual_account_id, plaid_account_id: a.plaid_account_id, tag_id: a.tag_id, limit, offset: a.offset ?? 0 });
-    const rows = list(res, "transactions").slice(0, limit).map(trimTx);
-    return { data: { start_date: w.start, end_date: w.end, count: rows.length, has_more: res?.has_more ?? rows.length === limit, transactions: rows }, rows: rows.length };
+    const offset = a.offset ?? 0;
+    const filters = { category_id: a.category_id, manual_account_id: a.manual_account_id, plaid_account_id: a.plaid_account_id, tag_id: a.tag_id };
+    // One more row than asked for tells us whether there is a next page.
+    const { rows: found, truncated } = await newestFirstRows(lm, filters, day(w.start), day(w.end), offset + limit + 1);
+    const rows = found.slice(offset, offset + limit).map(trimTx);
+    return { data: { start_date: w.start, end_date: w.end, order: "newest first", count: rows.length, has_more: found.length > offset + limit, ...(truncated ? { truncated: true, note: "this range has more rows than can be listed at once; narrow it" } : {}), transactions: rows }, rows: rows.length };
   });
 
   tool("spending_by_category", "Total spending per category over a date range (at most a year). Income and categories excluded from totals are left out.", {
